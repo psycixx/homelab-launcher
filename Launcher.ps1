@@ -128,6 +128,14 @@ try {
 }
 
 $window = [Windows.Window]::new()
+if ($env:HOMELAB_LAUNCHER_EXE) {
+    Add-Type -AssemblyName System.Drawing
+    $appIcon = [Drawing.Icon]::ExtractAssociatedIcon($env:HOMELAB_LAUNCHER_EXE)
+    $window.Icon = [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($appIcon.Handle, [Windows.Int32Rect]::Empty, [Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
+    $appIcon.Dispose()
+    Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class LauncherTaskbar { [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id); }'
+    [void][LauncherTaskbar]::SetCurrentProcessExplicitAppUserModelID('Homelab.Launcher.App')
+}
 $window.Title = $config.title
 $window.Width = 1020
 $window.Height = 780

@@ -21,6 +21,7 @@ internal static class Program
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
             start.EnvironmentVariables["HOMELAB_LAUNCHER_CONFIG"] = config;
+            start.EnvironmentVariables["HOMELAB_LAUNCHER_EXE"] = Assembly.GetExecutingAssembly().Location;
             start.Arguments = "-NoProfile -STA -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
             using (var process = Process.Start(start)) process.WaitForExit();
         }
