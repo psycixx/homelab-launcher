@@ -1,5 +1,6 @@
 using System;
-using System.Diagnostics;
+using System.Management.Automation;
+using System.Management.Automation.Runspaces;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -12,18 +13,27 @@ internal static class Program
     {
         try
         {
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HomelabLauncher");
+            var directory = Environment.GetEnvironmentVariable("HOMELAB_LAUNCHER_DATA_DIR");
+            if (String.IsNullOrEmpty(directory)) directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HomelabLauncher");
             Directory.CreateDirectory(directory);
             var config = Path.Combine(directory, "devices.json");
             if (!File.Exists(config)) File.WriteAllText(config, ReadResource("devices.json"), new UTF8Encoding(false));
             var script = ReadResource("Launcher.ps1");
-            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe"));
-            start.UseShellExecute = false;
-            start.CreateNoWindow = true;
-            start.EnvironmentVariables["HOMELAB_LAUNCHER_CONFIG"] = config;
-            start.EnvironmentVariables["HOMELAB_LAUNCHER_EXE"] = Assembly.GetExecutingAssembly().Location;
-            start.Arguments = "-NoProfile -STA -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-            using (var process = Process.Start(start)) process.WaitForExit();
+            Environment.SetEnvironmentVariable("HOMELAB_LAUNCHER_CONFIG", config);
+            Environment.SetEnvironmentVariable("HOMELAB_LAUNCHER_EXE", Assembly.GetExecutingAssembly().Location);
+            using (var runspace = RunspaceFactory.CreateRunspace())
+            {
+                runspace.ApartmentState = System.Threading.ApartmentState.STA;
+                runspace.ThreadOptions = PSThreadOptions.UseCurrentThread;
+                runspace.Open();
+                using (var powershell = PowerShell.Create())
+                {
+                    powershell.Runspace = runspace;
+                    powershell.AddScript(script);
+                    powershell.Invoke();
+                    if (powershell.HadErrors) throw new Exception(powershell.Streams.Error[0].ToString());
+                }
+            }
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "Homelab Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }

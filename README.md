@@ -10,6 +10,10 @@ A small native Windows PowerShell/WPF launcher for the SSH aliases in your local
 
 The following aliases must be present: `vps`, `debian`, `pizero2`, `truenas`, `ha`, `orangepi`, and `openwrt`.
 
+## Installation
+
+Download `downloads/HomelabLauncher-Setup.zip`, extract it, and run `Install.cmd`. It copies the EXE to `%LOCALAPPDATA%\Programs\Homelab Launcher` and creates a Start menu shortcut for the current user. From the Start menu, right-click the launcher to pin it to the taskbar. Close the launcher before updating it. Your existing configuration in `%LOCALAPPDATA%\HomelabLauncher\devices.json` is preserved.
+
 ## Start
 
 For a portable single EXE, run `Build.ps1` in Windows PowerShell. The resulting `dist\HomelabLauncher.exe` embeds the launcher and initial device configuration. On first launch it creates an editable configuration at `%LOCALAPPDATA%\HomelabLauncher\devices.json`; existing settings are never overwritten. The EXE uses the Windows PowerShell 5.1 and .NET Framework components included with Windows, plus Windows Terminal and OpenSSH.
