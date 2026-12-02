@@ -1,49 +1,56 @@
 # Homelab Launcher
 
-Der Homelab Launcher zeigt deine SSH-Geräte als Kacheln und öffnet Verbindungen in Windows Terminal.
+Homelab Launcher displays SSH hosts as tiles and opens connections in Windows Terminal.
 
-## Voraussetzungen
+## Requirements
 
-Du brauchst Windows Terminal, Windows PowerShell 5.1 und den Windows-OpenSSH-Client. Prüfe den Client in PowerShell mit `ssh -V`. Für jedes Gerät brauchst du einen eingerichteten SSH-Zugang. Der Launcher speichert keine Passwörter oder privaten Schlüssel.
+- Windows Terminal
+- Windows PowerShell 5.1
+- Windows OpenSSH client (check with `ssh -V`)
+- Working SSH access to each host
 
-## Installation und Update
+The launcher does not store passwords or private keys.
 
-Lade das aktuelle Setup-ZIP aus den [Releases](../../releases) herunter, entpacke es vollständig und starte `Install.cmd`. Anschließend findest du den Launcher im Windows-Startmenü und kannst ihn an die Taskleiste anheften.
+## Installation and updates
 
-Zum Aktualisieren den Launcher schließen, das neue ZIP entpacken und `Install.cmd` erneut ausführen. Die App liegt unter `%LOCALAPPDATA%\Programs\Homelab Launcher`; deine Einstellungen bleiben erhalten.
+Download the latest setup ZIP from the [Releases](../../releases), extract all files, and run `Install.cmd`. The launcher will appear in the Windows Start menu and can be pinned to the taskbar.
 
-## SSH-Datei anlegen
+Alternatively, run `HomelabLauncher.exe` directly without installing it.
 
-Die Datei heißt `config` und liegt unter `%USERPROFILE%\.ssh\config`. Sie hat keine Endung wie `.txt`. Falls bereits vorhanden, verwende sie weiter und ergänze nur deine Geräte. Andernfalls in PowerShell:
+To update an installation, close the launcher, extract the new ZIP, and run `Install.cmd` again. The application is installed in `%LOCALAPPDATA%\Programs\Homelab Launcher`. Your settings are preserved.
+
+## SSH configuration
+
+The SSH configuration file is named `config`, without a file extension, and is located at `%USERPROFILE%\.ssh\config`. If it already exists, keep it and add your hosts. Otherwise, run:
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh"
 notepad "$env:USERPROFILE\.ssh\config"
 ```
 
-Bestätige gegebenenfalls das Anlegen der Datei. Beispiel:
+Confirm file creation if prompted. Example:
 
 ```sshconfig
-Host mein-server
+Host my-server
     HostName 192.0.2.10
-    User mein-benutzer
+    User my-user
     # Port 22
     # IdentityFile ~/.ssh/id_ed25519
 ```
 
-Ersetze Adresse und Benutzername durch deine tatsächlichen Daten. Der Name nach `Host` ist der Alias, der im Launcher erscheint. Port und Schlüsseldatei sind nur nötig, wenn dein Zugang sie erfordert; entferne dann das `#`. Speichere die Datei und teste den Zugang zunächst im Terminal mit `ssh mein-server`.
+Replace the address and username with your actual connection details. The name following `Host` is the alias displayed in the launcher. Uncomment and configure the port or key file only if required. Save the file and test the connection with `ssh my-server`.
 
-Der Launcher liest die Datei bei jedem Start neu: Hinzugefügte Aliase erscheinen, entfernte verschwinden. Er unterstützt mehrere Namen in einer `Host`-Zeile und eingebundene `Include`-Dateien. Muster wie `Host *` und Ausschlüsse wie `!server` erzeugen keine Kachel. Bei bedingten `Include`-Dateien innerhalb von `Host`- oder `Match`-Blöcken kann die angezeigte Liste von den angewendeten SSH-Regeln abweichen; SSH selbst entscheidet über die Verbindung. Die SSH-Datei wird nicht verändert.
+The launcher reads the configuration on every startup: added aliases appear and removed aliases disappear. It supports multiple names on a single `Host` line and included configuration files. Patterns such as `Host *` and exclusions such as `!server` do not create tiles. Conditional includes inside `Host` or `Match` blocks may produce a displayed list that differs from the effective SSH rules; SSH itself determines the connection behavior. The launcher never modifies the SSH configuration.
 
-## Geräte und Optionen anpassen
+## Customize hosts and actions
 
-Beim ersten Start wird die Datei `%LOCALAPPDATA%\HomelabLauncher\devices.json` mit Voreinstellungen angelegt. Sie enthält Anzeigenamen und Aktionen, aber keine Verbindungsdaten. Öffne sie zum Bearbeiten so:
+On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with default settings. It contains display names and actions, not connection details. To edit it, run:
 
 ```powershell
 notepad "$env:LOCALAPPDATA\HomelabLauncher\devices.json"
 ```
 
-Beispiel für zwei Geräte:
+Example with two hosts:
 
 ```json
 {
@@ -51,17 +58,17 @@ Beispiel für zwei Geräte:
   "subtitle": "SSH sessions",
   "devices": [
     {
-      "name": "Mein Server",
-      "alias": "mein-server",
+      "name": "My Server",
+      "alias": "my-server",
       "color": "#3B82F6",
       "apt": true,
       "actions": [
-        { "label": "Systemstatus", "command": "uptime" }
+        { "label": "System status", "command": "uptime" }
       ]
     },
     {
-      "name": "Mein Router",
-      "alias": "mein-router",
+      "name": "My Router",
+      "alias": "my-router",
       "color": "#22C55E",
       "apt": false,
       "actions": []
@@ -70,24 +77,24 @@ Beispiel für zwei Geräte:
 }
 ```
 
-- `name` ist der angezeigte Name; `alias` muss dem `Host`-Namen entsprechen.
-- `color` ist die Tabfarbe in Windows Terminal im Format `#RRGGBB`.
-- `apt: true` zeigt den Button **APT update**. Bei `false` oder fehlendem Feld wird er ausgeblendet. Aktiviere ihn nur für passende Debian-/Ubuntu-Systeme.
-- `actions` enthält weitere Schaltflächen. `label` ist die Beschriftung, `command` der auf dem Gerät auszuführende Befehl. Eine leere oder fehlende Liste zeigt keine Zusatzaktionen.
+- `name` is the display name; `alias` must match the SSH `Host` name.
+- `color` sets the Windows Terminal tab color in `#RRGGBB` format.
+- `apt: true` displays the **APT update** button. If false or omitted, the button is hidden. Enable it only on suitable Debian or Ubuntu systems.
+- `actions` defines additional buttons. `label` is the button caption and `command` is the command executed on the remote host. An empty or omitted list adds no buttons.
 
-Speichere gültiges JSON und starte den Launcher neu. Ein neuer SSH-Alias ohne eigenen JSON-Eintrag erhält zunächst nur den SSH-Button. Ergänze einen Eintrag, um Namen, Farbe oder weitere Optionen festzulegen. Entfernst du nur den JSON-Eintrag, bleibt die SSH-Kachel mit Standarddarstellung sichtbar. Soll sie verschwinden, entferne den Alias aus der SSH-Konfiguration.
+Save valid JSON and restart the launcher. New SSH aliases without a JSON entry initially display only the SSH button. Add an entry to customize their names, colors, or options. Removing only the JSON entry restores the default tile; remove the SSH alias to remove the tile entirely.
 
-Die mitgelieferten Einstellungen aktivieren APT für `vps`, `debian`, `pizero2` und `orangepi`; Pi-hole-Version, HA-Core-Logs und OpenWRT-Logs sind zusätzliche Aktionen.
+The bundled defaults enable APT for `vps`, `debian`, `pizero2`, and `orangepi`, and include additional actions for the Pi-hole version, Home Assistant Core logs, and OpenWrt logs.
 
-**APT update** führt `sudo apt update && apt list --upgradable` aus und öffnet danach eine interaktive Shell auf dem Gerät. Wenn nötig, fragt das Terminal nach dem sudo-Passwort. Andere Zusatzaktionen zeigen ihre Ausgabe im Terminal; danach bleibt der lokale Terminal-Tab offen. Trage unter `actions` nur Befehle ein, deren Wirkung du kennst, und niemals Passwörter oder Schlüssel.
+**APT update** runs `sudo apt update && apt list --upgradable` and then opens an interactive shell on the remote host. The terminal prompts for the sudo password if required. Other actions display their output in the terminal and leave the local terminal tab open afterward. Only configure commands whose effects you understand, and never include passwords or private keys in actions.
 
-## Fehlerbehebung
+## Troubleshooting
 
-- **Keine Kacheln:** Prüfe, ob `%USERPROFILE%\.ssh\config` konkrete `Host`-Einträge enthält, und starte den Launcher neu.
-- **Verbindung klappt nicht:** Teste `ssh mein-server` direkt im Terminal. Prüfe Netzwerk, Adresse, Benutzername und gegebenenfalls Port oder Schlüssel.
-- **APT-Button fehlt:** Prüfe Alias und `"apt": true` in `devices.json`; starte den Launcher neu. Nicht jedes System verwendet APT.
-- **JSON-Fehler beim Start:** Prüfe Kommas, Anführungszeichen und Klammern. Lege vor Änderungen am besten eine Kopie der Datei an.
+- **No tiles:** Check that `%USERPROFILE%\.ssh\config` contains concrete `Host` entries, then restart the launcher.
+- **Connection fails:** Test `ssh my-server` directly in the terminal. Check networking, address, username, port, and key as applicable.
+- **APT button missing:** Check the alias and `"apt": true` in `devices.json`, then restart. Not every system uses APT.
+- **JSON error on startup:** Check commas, quotation marks, and brackets. Back up the file before editing it.
 
-## Aus dem Quellcode bauen
+## Build from source
 
-Führe `Build.ps1` mit Windows PowerShell 5.1 aus. Das Ergebnis liegt unter `dist\HomelabLauncher.exe`. Die EXE enthält den Launcher und die anfänglichen Geräteeinstellungen.
+Run `Build.ps1` with Windows PowerShell 5.1. The resulting executable is located at `dist\HomelabLauncher.exe` and contains the launcher and initial device settings.
