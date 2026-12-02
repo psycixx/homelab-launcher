@@ -1,0 +1,51 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build executable
+        shell: powershell
+        run: .\Build.ps1
+
+      - name: Create release archive
+        shell: powershell
+        run: |
+          $version = "${{ github.ref_name }}"
+          New-Item -ItemType Directory -Force package
+          Copy-Item dist\HomelabLauncher.exe package\
+          Copy-Item Install.cmd package\
+          Copy-Item Install.ps1 package\
+          Copy-Item README.md package\
+
+          Compress-Archive `
+            -Path package\* `
+            -DestinationPath "HomelabLauncher-$version.zip"
+
+      - name: Publish GitHub release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ github.ref_name }}"
+          gh release create $version `
+            "HomelabLauncher-$version.zip" `
+            --verify-tag `
+            --title "Homelab Launcher $version" `
+            --generate-notes
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Release creation failed."
+          }
