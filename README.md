@@ -27,7 +27,7 @@ No connection is made while the window loads. A tab is opened only after you sel
 
 - **SSH** opens an interactive SSH session.
 - **APT update** runs `sudo apt update && apt list --upgradable` on VPS, Debian-VM, Pizero2, or OrangePi. The terminal allocates a TTY, so sudo can prompt normally.
-- **APT all** opens four terminal tabs immediately; their package checks run in parallel.
+- After the APT check completes (or fails), the remote interactive shell remains open.
 - Pizero2 exposes its Pi-hole version; Home Assistant exposes core logs; OpenWRT exposes system logs.
 
 Tabs remain open after a command finishes so that output, errors, and a shell session stay visible.

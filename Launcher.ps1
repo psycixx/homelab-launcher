@@ -156,26 +156,6 @@ $subtitle.Margin = '0,4,0,0'
 $subtitle.Foreground = $script:MutedBrush
 [void]$header.Children.Add($subtitle)
 
-$allApt = @($config.devices | Where-Object { $_.apt })
-if ($allApt.Count -gt 0) {
-    $bulkPanel = [Windows.Controls.StackPanel]::new()
-    $bulkPanel.Orientation = 'Horizontal'
-    $bulkPanel.Margin = '32,6,32,14'
-    [Windows.Controls.DockPanel]::SetDock($bulkPanel, 'Top')
-    [void]$root.Children.Add($bulkPanel)
-    $bulkButton = New-ActionButton -Caption "APT auf allen ($($allApt.Count))" -AccentColor '#2563EB' -Action {
-        foreach ($device in $allApt) {
-            Start-TerminalTab -Device $device -RemoteCommand 'sudo apt update && apt list --upgradable'
-        }
-    }
-    [void]$bulkPanel.Children.Add($bulkButton)
-    $bulkHint = [Windows.Controls.TextBlock]::new()
-    $bulkHint.Text = 'Paketlisten parallel aktualisieren und Updates anzeigen'
-    $bulkHint.VerticalAlignment = 'Center'
-    $bulkHint.Foreground = $script:MutedBrush
-    [void]$bulkPanel.Children.Add($bulkHint)
-}
-
 $scroll = [Windows.Controls.ScrollViewer]::new()
 $scroll.VerticalScrollBarVisibility = 'Auto'
 $scroll.Margin = '26,0,26,20'
@@ -222,7 +202,7 @@ foreach ($device in $config.devices) {
     $sshAction = { Start-TerminalTab -Device $currentDevice }.GetNewClosure()
     [void]$actions.Children.Add((New-ActionButton -Caption 'SSH' -AccentColor $currentDevice.color -Action $sshAction))
     if ($currentDevice.apt) {
-        $aptAction = { Start-TerminalTab -Device $currentDevice -RemoteCommand 'sudo apt update && apt list --upgradable' }.GetNewClosure()
+        $aptAction = { Start-TerminalTab -Device $currentDevice -RemoteCommand 'sudo apt update && apt list --upgradable; exec "${SHELL:-/bin/sh}" -i' }.GetNewClosure()
         [void]$actions.Children.Add((New-ActionButton -Caption 'APT update' -AccentColor '#374151' -Action $aptAction))
     }
     foreach ($customAction in @($currentDevice.actions)) {
