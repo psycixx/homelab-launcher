@@ -1,0 +1,10 @@
+# Local PowerShell and editor state
+*.user
+*.suo
+*.tmp
+*.log
+
+# Never commit SSH material or local overrides
+.ssh/
+secrets.json
+devices.local.json
