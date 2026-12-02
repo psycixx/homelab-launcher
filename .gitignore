@@ -8,3 +8,4 @@
 .ssh/
 secrets.json
 devices.local.json
+dist/
