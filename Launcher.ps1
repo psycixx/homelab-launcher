@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
-$script:ConfigPath = Join-Path $PSScriptRoot 'devices.json'
+$script:ConfigPath = if ($env:HOMELAB_LAUNCHER_CONFIG) { $env:HOMELAB_LAUNCHER_CONFIG } else { Join-Path $PSScriptRoot 'devices.json' }
 $script:DarkBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#111827')
 $script:PanelBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#1F2937')
 $script:TextBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#F9FAFB')
@@ -112,7 +112,7 @@ try {
 
 $window = [Windows.Window]::new()
 $window.Title = $config.title
-$window.Width = 930
+$window.Width = 960
 $window.Height = 720
 $window.MinWidth = 720
 $window.MinHeight = 500
@@ -163,15 +163,16 @@ $scroll = [Windows.Controls.ScrollViewer]::new()
 $scroll.VerticalScrollBarVisibility = 'Auto'
 $scroll.Margin = '20,10,20,20'
 [void]$root.Children.Add($scroll)
-$devicesPanel = [Windows.Controls.StackPanel]::new()
+$devicesPanel = [Windows.Controls.WrapPanel]::new()
 $scroll.Content = $devicesPanel
 
 foreach ($device in $config.devices) {
     $card = [Windows.Controls.Border]::new()
+    $card.Width = 430
     $card.Background = $script:PanelBrush
     $card.CornerRadius = '8'
     $card.Padding = '16'
-    $card.Margin = '0,0,0,10'
+    $card.Margin = '0,0,10,10'
     [void]$devicesPanel.Children.Add($card)
     $cardContent = [Windows.Controls.StackPanel]::new()
     $card.Child = $cardContent
