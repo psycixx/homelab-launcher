@@ -6,17 +6,19 @@ A small native Windows PowerShell/WPF launcher for the SSH aliases in your local
 
 - Windows PowerShell 5.1 or later
 - [Windows Terminal](https://aka.ms/terminal)
-- OpenSSH Client and an SSH configuration at `%USERPROFILE%\\.ssh\\config`
+- OpenSSH Client and an SSH configuration at `%USERPROFILE%\.ssh\config`
 
 The following aliases must be present: `vps`, `debian`, `pizero2`, `truenas`, `ha`, `orangepi`, and `openwrt`.
 
 ## Start
 
+For a portable single EXE, run `Build.ps1` in Windows PowerShell. The resulting `dist\HomelabLauncher.exe` embeds the launcher and initial device configuration. On first launch it creates an editable configuration at `%LOCALAPPDATA%\HomelabLauncher\devices.json`; existing settings are never overwritten. The EXE uses the Windows PowerShell 5.1 and .NET Framework components included with Windows, plus Windows Terminal and OpenSSH.
+
 Run the launcher from PowerShell:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\\Launcher.ps1
+.\Launcher.ps1
 ```
 
 No connection is made while the window loads. A tab is opened only after you select an action.
