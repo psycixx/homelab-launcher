@@ -98,7 +98,7 @@ function New-ActionButton {
     $button = [Windows.Controls.Button]::new()
     $button.Content = $Caption
     $button.Margin = '0,0,8,8'
-    $button.Padding = '14,8,14,8'
+    $button.Padding = '14,6,14,6'
     $button.Foreground = $script:TextBrush
     $button.Background = [Windows.Media.BrushConverter]::new().ConvertFromString($AccentColor)
     $button.BorderThickness = '0'
@@ -137,7 +137,7 @@ if ($env:HOMELAB_LAUNCHER_EXE) {
 }
 $window.Title = $config.title
 $window.Width = 940
-$window.Height = 760
+$window.Height = [Math]::Min(820, [Windows.SystemParameters]::WorkArea.Height)
 $window.MinWidth = 680
 $window.MinHeight = 500
 $window.WindowStartupLocation = 'CenterScreen'
@@ -149,8 +149,8 @@ $root.LastChildFill = $true
 $window.Content = $root
 
 $headerBorder = [Windows.Controls.Border]::new()
-$headerBorder.Margin = '24,24,24,18'
-$headerBorder.Padding = '24,20,24,20'
+$headerBorder.Margin = '24,20,24,14'
+$headerBorder.Padding = '24,16,24,16'
 $headerBorder.CornerRadius = '18'
 $headerBorder.BorderThickness = '1'
 $headerBorder.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#34506A')
@@ -198,7 +198,7 @@ foreach ($device in $config.devices) {
     $card = [Windows.Controls.Border]::new()
     $card.Background = $script:PanelBrush
     $card.CornerRadius = '15'
-    $card.Padding = '18,16,18,12'
+    $card.Padding = '18,12,18,8'
     $card.Margin = '6'
     $card.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#303941')
     $card.BorderThickness = '1'
@@ -207,11 +207,11 @@ foreach ($device in $config.devices) {
     $card.Child = $cardContent
 
     $identity = [Windows.Controls.DockPanel]::new()
-    $identity.Margin = '0,0,0,14'
+    $identity.Margin = '0,0,0,9'
     [void]$cardContent.Children.Add($identity)
     $icon = [Windows.Controls.Border]::new()
-    $icon.Width = 44
-    $icon.Height = 44
+    $icon.Width = 40
+    $icon.Height = 40
     $icon.CornerRadius = '11'
     $icon.Background = [Windows.Media.BrushConverter]::new().ConvertFromString('#1D3348')
     $icon.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#304B66')
