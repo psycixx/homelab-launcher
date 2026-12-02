@@ -1,0 +1,6 @@
+# Example: comments and patterns must not become devices
+Host vps debian *.example !excluded
+  User example
+Include includes/*.conf
+Include not-present.conf
+Host duplicate VPS

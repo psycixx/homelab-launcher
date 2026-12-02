@@ -26,9 +26,9 @@ function Get-LauncherConfig {
         throw "Configuration file not found: $script:ConfigPath"
     }
 
-    $config = Get-Content -LiteralPath $script:ConfigPath -Raw | ConvertFrom-Json
-    if (-not $config.devices -or @($config.devices).Count -eq 0) {
-        throw 'devices.json must define at least one device.'
+    $config = Get-Content -LiteralPath $script:ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not $config.PSObject.Properties['devices']) {
+        throw 'devices.json must contain a devices array.'
     }
 
     foreach ($device in $config.devices) {
@@ -55,6 +55,59 @@ function Get-LauncherConfig {
         }
     }
     return $config
+}
+
+function Get-SshAliases {
+    param([Parameter(Mandatory)][string]$ConfigFile)
+    if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
+        throw "SSH configuration not found: $ConfigFile"
+    }
+    $sshDir = Split-Path -Parent $ConfigFile
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $active = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $aliases = [Collections.Generic.List[string]]::new()
+    function Read-SshFile([string]$Path, [int]$Depth) {
+        if ($Depth -gt 16) { throw 'SSH Include nesting exceeds 16 levels.' }
+        $fullPath = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
+        if (-not $active.Add($fullPath)) { throw "SSH Include cycle: $fullPath" }
+        try {
+            foreach ($line in [IO.File]::ReadLines($fullPath)) {
+                $clean = $line.Trim()
+                if (-not $clean -or $clean.StartsWith('#')) { continue }
+                if ($clean -notmatch '^(?i)(Host|Include)\s*(?:=\s*|\s+)(.+)$') { continue }
+                $kind = $Matches[1]
+                $tokens = [regex]::Matches($Matches[2], '"[^"]*"|[^\s#]+|#.*$')
+                foreach ($token in $tokens) {
+                    $value = $token.Value
+                    if ($value.StartsWith('#')) { break }
+                    if ($value.StartsWith('"') -and $value.EndsWith('"')) { $value = $value.Substring(1, $value.Length - 2) }
+                    if ($kind -ieq 'Host') {
+                        if ($value -match '^[A-Za-z0-9._-]+$' -and -not $value.StartsWith('-') -and $seen.Add($value)) { $aliases.Add($value) }
+                    } else {
+                        if ($value.StartsWith('~/') -or $value.StartsWith('~\')) { $value = Join-Path $env:USERPROFILE $value.Substring(2) }
+                        elseif (-not [IO.Path]::IsPathRooted($value)) { $value = Join-Path $sshDir $value }
+                        try { $files = @(Get-ChildItem -Path $value -File -ErrorAction Stop | Sort-Object FullName) }
+                        catch [System.Management.Automation.ItemNotFoundException] { $files = @() }
+                        foreach ($file in $files) {
+                            Read-SshFile $file.FullName ($Depth + 1)
+                        }
+                    }
+                }
+            }
+        } finally { [void]$active.Remove($fullPath) }
+    }
+    Read-SshFile $ConfigFile 0
+    return $aliases.ToArray()
+}
+
+function Get-VisibleDevices {
+    param([Parameter(Mandatory)]$Config, [AllowEmptyCollection()][string[]]$Aliases)
+    $configured = @{}
+    foreach ($device in $Config.devices) { $configured[$device.alias] = $device }
+    foreach ($alias in $Aliases) {
+        if ($configured.ContainsKey($alias)) { $configured[$alias] }
+        else { [pscustomobject]@{ name = $alias; alias = $alias; color = '#65A8FF'; apt = $false; actions = @() } }
+    }
 }
 
 function Quote-Argument([string]$Value) {
@@ -123,6 +176,8 @@ function New-ActionButton {
 
 try {
     $config = Get-LauncherConfig
+    $sshConfig = Join-Path $env:USERPROFILE '.ssh\config'
+    $visibleDevices = @(Get-VisibleDevices -Config $config -Aliases @(Get-SshAliases -ConfigFile $sshConfig))
 } catch {
     [Windows.MessageBox]::Show($_.Exception.Message, 'Homelab Launcher', 'OK', 'Error') | Out-Null
     exit 1
@@ -225,7 +280,15 @@ $devicesPanel = [Windows.Controls.Primitives.UniformGrid]::new()
 $devicesPanel.Columns = 2
 $scroll.Content = $devicesPanel
 
-foreach ($device in $config.devices) {
+if ($visibleDevices.Count -eq 0) {
+    $emptyMessage = [Windows.Controls.TextBlock]::new()
+    $emptyMessage.Text = 'Keine konkreten SSH-Aliase in der Konfiguration gefunden.'
+    $emptyMessage.Foreground = $script:MutedBrush
+    $emptyMessage.Margin = '6,12,6,12'
+    $emptyMessage.TextWrapping = 'Wrap'
+    [void]$devicesPanel.Children.Add($emptyMessage)
+}
+foreach ($device in $visibleDevices) {
     $card = [Windows.Controls.Border]::new()
     $card.Background = $script:PanelBrush
     $card.CornerRadius = '15'
