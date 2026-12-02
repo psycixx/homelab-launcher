@@ -16,10 +16,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 $script:ConfigPath = if ($env:HOMELAB_LAUNCHER_CONFIG) { $env:HOMELAB_LAUNCHER_CONFIG } else { Join-Path $PSScriptRoot 'devices.json' }
-$script:DarkBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#0B1220')
-$script:PanelBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#172437')
-$script:TextBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#F9FAFB')
-$script:MutedBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#9CA3AF')
+$script:DarkBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#101214')
+$script:PanelBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#1C2229')
+$script:TextBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#EDF1F4')
+$script:MutedBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#9BA6AF')
 
 function Get-LauncherConfig {
     if (-not (Test-Path -LiteralPath $script:ConfigPath -PathType Leaf)) {
@@ -98,7 +98,7 @@ function New-ActionButton {
     $button = [Windows.Controls.Button]::new()
     $button.Content = $Caption
     $button.Margin = '0,0,8,8'
-    $button.Padding = '12,7,12,7'
+    $button.Padding = '14,8,14,8'
     $button.Foreground = $script:TextBrush
     $button.Background = [Windows.Media.BrushConverter]::new().ConvertFromString($AccentColor)
     $button.BorderThickness = '0'
@@ -107,11 +107,12 @@ function New-ActionButton {
     $button.FontWeight = 'SemiBold'
     $button.Template = [Windows.Markup.XamlReader]::Parse(@'
 <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
-  <Border x:Name="Surface" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+  <Border x:Name="Surface" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="{TemplateBinding Background}" BorderBrush="#405363" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
   </Border>
   <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.8"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#65A8FF"/><Setter TargetName="Surface" Property="Background" Value="#293746"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#65A8FF"/></Trigger>
     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.65"/></Trigger>
   </ControlTemplate.Triggers>
 </ControlTemplate>
@@ -135,9 +136,9 @@ if ($env:HOMELAB_LAUNCHER_EXE) {
     $appIcon.Dispose()
 }
 $window.Title = $config.title
-$window.Width = 1020
-$window.Height = 780
-$window.MinWidth = 720
+$window.Width = 940
+$window.Height = 760
+$window.MinWidth = 680
 $window.MinHeight = 500
 $window.WindowStartupLocation = 'CenterScreen'
 $window.Background = $script:DarkBrush
@@ -147,24 +148,47 @@ $root = [Windows.Controls.DockPanel]::new()
 $root.LastChildFill = $true
 $window.Content = $root
 
+$headerBorder = [Windows.Controls.Border]::new()
+$headerBorder.Margin = '24,24,24,18'
+$headerBorder.Padding = '24,20,24,20'
+$headerBorder.CornerRadius = '18'
+$headerBorder.BorderThickness = '1'
+$headerBorder.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#34506A')
+$headerBorder.Background = [Windows.Media.LinearGradientBrush]::new([Windows.Media.ColorConverter]::ConvertFromString('#1A2734'), [Windows.Media.ColorConverter]::ConvertFromString('#171D27'), 125)
+[Windows.Controls.DockPanel]::SetDock($headerBorder, 'Top')
+[void]$root.Children.Add($headerBorder)
 $header = [Windows.Controls.StackPanel]::new()
-$header.Margin = '32,28,32,14'
-[Windows.Controls.DockPanel]::SetDock($header, 'Top')
-[void]$root.Children.Add($header)
+$headerBorder.Child = $header
+$kicker = [Windows.Controls.TextBlock]::new()
+$kicker.Text = 'HOMELAB  /  SERVICEPORTAL'
+$kicker.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString('#95C8FF')
+$kicker.FontSize = 12
+$kicker.FontWeight = 'Bold'
+$kicker.Margin = '0,0,0,6'
+[void]$header.Children.Add($kicker)
 $title = [Windows.Controls.TextBlock]::new()
 $title.Text = $config.title
-$title.FontSize = 28
+$title.FontSize = 26
 $title.FontWeight = 'SemiBold'
 [void]$header.Children.Add($title)
 $subtitle = [Windows.Controls.TextBlock]::new()
-$subtitle.Text = 'Deine Systeme. Ein direkter Zugang.'
+$subtitle.Text = 'SSH-Zugriff und Wartung für deine Systeme'
 $subtitle.Margin = '0,4,0,0'
 $subtitle.Foreground = $script:MutedBrush
 [void]$header.Children.Add($subtitle)
 
+$sectionHeading = [Windows.Controls.TextBlock]::new()
+$sectionHeading.Text = 'SYSTEME & ZUGRIFFE'
+$sectionHeading.Margin = '30,0,30,8'
+$sectionHeading.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString('#AFBDC9')
+$sectionHeading.FontWeight = 'Bold'
+$sectionHeading.FontSize = 12
+[Windows.Controls.DockPanel]::SetDock($sectionHeading, 'Top')
+[void]$root.Children.Add($sectionHeading)
+
 $scroll = [Windows.Controls.ScrollViewer]::new()
 $scroll.VerticalScrollBarVisibility = 'Auto'
-$scroll.Margin = '26,0,26,20'
+$scroll.Margin = '24,0,24,20'
 [void]$root.Children.Add($scroll)
 $devicesPanel = [Windows.Controls.Primitives.UniformGrid]::new()
 $devicesPanel.Columns = 2
@@ -173,48 +197,65 @@ $scroll.Content = $devicesPanel
 foreach ($device in $config.devices) {
     $card = [Windows.Controls.Border]::new()
     $card.Background = $script:PanelBrush
-    $card.CornerRadius = '10'
-    $card.Padding = '20,16,20,12'
+    $card.CornerRadius = '15'
+    $card.Padding = '18,16,18,12'
     $card.Margin = '6'
-    $card.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#293A52')
+    $card.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#303941')
     $card.BorderThickness = '1'
     [void]$devicesPanel.Children.Add($card)
     $cardContent = [Windows.Controls.StackPanel]::new()
     $card.Child = $cardContent
 
-    $stripe = [Windows.Controls.Border]::new()
-    $stripe.Background = [Windows.Media.BrushConverter]::new().ConvertFromString($device.color)
-    $stripe.Height = 3
-    $stripe.Width = 35
-    $stripe.HorizontalAlignment = 'Left'
-    $stripe.CornerRadius = '2'
-    $stripe.Margin = '0,0,0,10'
-    [void]$cardContent.Children.Add($stripe)
+    $identity = [Windows.Controls.DockPanel]::new()
+    $identity.Margin = '0,0,0,14'
+    [void]$cardContent.Children.Add($identity)
+    $icon = [Windows.Controls.Border]::new()
+    $icon.Width = 44
+    $icon.Height = 44
+    $icon.CornerRadius = '11'
+    $icon.Background = [Windows.Media.BrushConverter]::new().ConvertFromString('#1D3348')
+    $icon.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#304B66')
+    $icon.BorderThickness = '1'
+    $icon.Margin = '0,0,13,0'
+    [Windows.Controls.DockPanel]::SetDock($icon, 'Left')
+    [void]$identity.Children.Add($icon)
+    $glyph = [Windows.Controls.TextBlock]::new()
+    $glyph.Text = [char]0xE7F8
+    $glyph.FontFamily = 'Segoe MDL2 Assets'
+    $glyph.FontSize = 19
+    $glyph.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString('#95C8FF')
+    $glyph.HorizontalAlignment = 'Center'
+    $glyph.VerticalAlignment = 'Center'
+    $icon.Child = $glyph
+    $identityText = [Windows.Controls.StackPanel]::new()
+    $identityText.VerticalAlignment = 'Center'
+    [void]$identity.Children.Add($identityText)
 
     $deviceName = [Windows.Controls.TextBlock]::new()
     $deviceName.Text = $device.name
-    $deviceName.FontSize = 18
+    $deviceName.FontSize = 15
     $deviceName.FontWeight = 'SemiBold'
-    [void]$cardContent.Children.Add($deviceName)
+    [void]$identityText.Children.Add($deviceName)
     $aliasText = [Windows.Controls.TextBlock]::new()
     $aliasText.Text = "ssh  /  $($device.alias)"
     $aliasText.Foreground = $script:MutedBrush
-    $aliasText.Margin = '0,2,0,10'
-    [void]$cardContent.Children.Add($aliasText)
+    $aliasText.FontSize = 12
+    $aliasText.Margin = '0,3,0,0'
+    [void]$identityText.Children.Add($aliasText)
 
     $actions = [Windows.Controls.WrapPanel]::new()
     [void]$cardContent.Children.Add($actions)
     $currentDevice = $device
     $sshAction = { Start-TerminalTab -Device $currentDevice }.GetNewClosure()
-    [void]$actions.Children.Add((New-ActionButton -Caption 'SSH' -AccentColor $currentDevice.color -Action $sshAction))
+    [void]$actions.Children.Add((New-ActionButton -Caption 'SSH verbinden' -AccentColor '#243A50' -Action $sshAction))
     if ($currentDevice.apt) {
         $aptAction = { Start-TerminalTab -Device $currentDevice -RemoteCommand 'sudo apt update && apt list --upgradable; exec "${SHELL:-/bin/sh}" -i' }.GetNewClosure()
-        [void]$actions.Children.Add((New-ActionButton -Caption 'APT update' -AccentColor '#374151' -Action $aptAction))
+        [void]$actions.Children.Add((New-ActionButton -Caption 'APT update' -AccentColor '#202A33' -Action $aptAction))
     }
     foreach ($customAction in @($currentDevice.actions)) {
         $actionCopy = $customAction
         $remoteAction = { Start-TerminalTab -Device $currentDevice -RemoteCommand $actionCopy.command }.GetNewClosure()
-        [void]$actions.Children.Add((New-ActionButton -Caption $actionCopy.label -AccentColor '#374151' -Action $remoteAction))
+        [void]$actions.Children.Add((New-ActionButton -Caption $actionCopy.label -AccentColor '#202A33' -Action $remoteAction))
     }
 }
 
