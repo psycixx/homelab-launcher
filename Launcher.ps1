@@ -141,6 +141,14 @@ $window.Height = [Math]::Min(820, [Windows.SystemParameters]::WorkArea.Height)
 $window.MinWidth = 680
 $window.MinHeight = 500
 $window.WindowStartupLocation = 'CenterScreen'
+$window.WindowStyle = 'None'
+$window.ResizeMode = 'CanResize'
+$chrome = [Windows.Shell.WindowChrome]::new()
+$chrome.CaptionHeight = 0
+$chrome.ResizeBorderThickness = '6'
+$chrome.CornerRadius = '0'
+$chrome.GlassFrameThickness = '0'
+[Windows.Shell.WindowChrome]::SetWindowChrome($window, $chrome)
 $window.Background = $script:DarkBrush
 $window.Foreground = $script:TextBrush
 
@@ -157,8 +165,31 @@ $headerBorder.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromStr
 $headerBorder.Background = [Windows.Media.LinearGradientBrush]::new([Windows.Media.ColorConverter]::ConvertFromString('#1A2734'), [Windows.Media.ColorConverter]::ConvertFromString('#171D27'), 125)
 [Windows.Controls.DockPanel]::SetDock($headerBorder, 'Top')
 [void]$root.Children.Add($headerBorder)
+$headerBorder.Add_MouseLeftButtonDown({ if ($_.LeftButton -eq 'Pressed') { $window.DragMove() } })
+$headerLayout = [Windows.Controls.DockPanel]::new()
+$headerBorder.Child = $headerLayout
+$windowButtons = [Windows.Controls.StackPanel]::new()
+$windowButtons.Orientation = 'Horizontal'
+$windowButtons.VerticalAlignment = 'Top'
+[Windows.Controls.DockPanel]::SetDock($windowButtons, 'Right')
+[void]$headerLayout.Children.Add($windowButtons)
+$minimizeButton = New-ActionButton -Caption ([string][char]0x2212) -AccentColor '#202A33' -Action { $window.WindowState = 'Minimized' }
+$minimizeButton.Width = 36
+$minimizeButton.Height = 32
+$minimizeButton.Padding = '0'
+$minimizeButton.ToolTip = 'Minimieren'
+[Windows.Automation.AutomationProperties]::SetName($minimizeButton, 'Minimieren')
+[void]$windowButtons.Children.Add($minimizeButton)
+$closeButton = New-ActionButton -Caption ([string][char]0x00D7) -AccentColor '#202A33' -Action { $window.Close() }
+$closeButton.Width = 36
+$closeButton.Height = 32
+$closeButton.Padding = '0'
+$closeButton.Margin = '0,0,0,8'
+$closeButton.ToolTip = 'Beenden'
+[Windows.Automation.AutomationProperties]::SetName($closeButton, 'Beenden')
+[void]$windowButtons.Children.Add($closeButton)
 $header = [Windows.Controls.StackPanel]::new()
-$headerBorder.Child = $header
+[void]$headerLayout.Children.Add($header)
 $kicker = [Windows.Controls.TextBlock]::new()
 $kicker.Text = 'HOMELAB  /  SERVICEPORTAL'
 $kicker.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString('#95C8FF')
