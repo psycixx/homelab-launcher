@@ -32,6 +32,13 @@ function Get-LauncherConfig {
     }
 
     foreach ($device in $config.devices) {
+        # Optional JSON fields must exist before access under StrictMode.
+        if (-not $device.PSObject.Properties['actions']) {
+            $device | Add-Member -NotePropertyName actions -NotePropertyValue @()
+        }
+        if (-not $device.PSObject.Properties['apt']) {
+            $device | Add-Member -NotePropertyName apt -NotePropertyValue $false
+        }
         if ([string]::IsNullOrWhiteSpace($device.name) -or [string]::IsNullOrWhiteSpace($device.alias)) {
             throw 'Each device needs a name and SSH alias.'
         }
