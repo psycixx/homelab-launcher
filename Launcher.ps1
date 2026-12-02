@@ -75,15 +75,19 @@ function Start-TerminalTab {
 
     # -t allocates a terminal for sudo prompts. -NoExit intentionally keeps the tab open.
     $sshCommand = if ([string]::IsNullOrWhiteSpace($RemoteCommand)) {
-        "ssh $($Device.alias)"
+        "ssh '$($Device.alias)'"
     } else {
-        "ssh -t $($Device.alias) `"$RemoteCommand`""
+        $escapedCommand = $RemoteCommand.Replace("'", "''")
+        "ssh -t '$($Device.alias)' '$escapedCommand'"
     }
+    # Encode the PowerShell command so Windows Terminal and Windows PowerShell
+    # do not reinterpret shell operators or quotes in the remote command.
+    $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($sshCommand))
     $arguments = @(
         '-w', '0', 'new-tab',
         '--title', (Quote-Argument $Device.name),
         '--tabColor', (Quote-Argument $Device.color),
-        'powershell.exe', '-NoExit', '-NoLogo', '-Command', (Quote-Argument $sshCommand)
+        'powershell.exe', '-NoExit', '-NoLogo', '-EncodedCommand', $encodedCommand
     ) -join ' '
 
     Start-Process -FilePath $wt.Source -ArgumentList $arguments | Out-Null
