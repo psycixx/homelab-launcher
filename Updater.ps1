@@ -16,35 +16,6 @@ function ConvertFrom-ReleaseTag([string]$Tag) {
     return [version]::new([int]$Matches[1], [int]$Matches[2], $patch, 0)
 }
 
-function Invoke-Gh([string[]]$Arguments, [int]$TimeoutSeconds = 60) {
-    $info = [Diagnostics.ProcessStartInfo]::new()
-    $info.FileName = $gh.Source
-    $info.Arguments = ($Arguments | ForEach-Object {
-        if ($_ -match '"|[\r\n]') { throw 'Invalid GitHub CLI argument.' }
-        '"' + $_ + '"'
-    }) -join ' '
-    $info.UseShellExecute = $false
-    $info.CreateNoWindow = $true
-    $info.RedirectStandardOutput = $true
-    $info.RedirectStandardError = $true
-    $info.EnvironmentVariables['GH_PROMPT_DISABLED'] = '1'
-    $info.EnvironmentVariables['GH_NO_UPDATE_NOTIFIER'] = '1'
-    $process = [Diagnostics.Process]::Start($info)
-    try {
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
-            $process.Kill()
-            throw 'GitHub request timed out.'
-        }
-        if ($process.ExitCode -ne 0) {
-            throw 'GitHub request failed. Check your connection and gh auth status --hostname github.com.'
-        }
-        # Do not log CLI stderr: it can contain authentication diagnostics.
-        return $stdout.GetAwaiter().GetResult()
-    } finally { $process.Dispose() }
-}
-
 function Confirm-ReleaseArchive([string]$Archive, [string]$Digest, [long]$Size) {
     if ($Digest -notmatch '^sha256:([a-fA-F0-9]{64})$') {
         throw 'GitHub did not provide a valid SHA-256 digest; update refused.'
@@ -79,13 +50,10 @@ try {
     catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { throw 'Another update is already running.' }
 
-    $gh = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $gh) {
-        Show-UpdateMessage ('GitHub CLI (gh) is required for updates from the private repository.' + [Environment]::NewLine + 'Install: winget install --id GitHub.cli -e' + [Environment]::NewLine + 'Then: gh auth login --hostname github.com --web. Restart the launcher.')
-        return
-    }
-
-    $release = Invoke-Gh -Arguments @('api', '--hostname', 'github.com', 'repos/psycixx/homelab-launcher/releases/latest') | ConvertFrom-Json
+    # Public repository: no account, token or GitHub CLI required.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $headers = @{ Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/psycixx/homelab-launcher/releases/latest' -Headers $headers -UserAgent 'HomelabLauncher' -TimeoutSec 30
     if ($release.draft -or $release.prerelease) { throw 'Not a stable published release.' }
     $latest = ConvertFrom-ReleaseTag $release.tag_name
     $installed = [Reflection.AssemblyName]::GetAssemblyName($target).Version
@@ -110,7 +78,9 @@ try {
     if ($answer -ne 'Yes' -or $parent.HasExited) { return }
 
     $archive = Join-Path $stage $assetName
-    [void](Invoke-Gh -Arguments @('release', 'download', [string]$release.tag_name, '--repo', 'github.com/psycixx/homelab-launcher', '--pattern', $assetName, '--dir', $stage) -TimeoutSeconds 180)
+    $downloadUrl = "https://github.com/psycixx/homelab-launcher/releases/download/$($release.tag_name)/$assetName"
+    if ($asset.browser_download_url -cne $downloadUrl) { throw 'Unexpected release download URL.' }
+    Invoke-WebRequest -UseBasicParsing -Uri $downloadUrl -UserAgent 'HomelabLauncher' -OutFile $archive -TimeoutSec 180 -MaximumRedirection 5
     Confirm-ReleaseArchive -Archive $archive -Digest $asset.digest -Size $asset.size
 
     # Extract only the expected root EXE, not arbitrary archive paths or scripts.
