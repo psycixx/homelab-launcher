@@ -17,8 +17,10 @@ jobs:
             $tokens = $null
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
-            if ($errors.Count) { throw ($errors | Out-String) }
+            if ($errors.Count) { throw (($errors | ForEach-Object { "${file}:$($_.Extent.StartLineNumber): $($_.Message)" }) -join '; ') }
           }
+          .\tests\SshConfig.Tests.ps1
+          .\tests\Command.Tests.ps1
           .\Build.ps1 -Version 1.2.3
           $exe = Join-Path $PWD 'dist\HomelabLauncher.exe'
           if ([Reflection.AssemblyName]::GetAssemblyName($exe).Version -ne [version]'1.2.3.0') { throw 'Incorrect assembly version' }
