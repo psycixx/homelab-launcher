@@ -1,13 +1,5 @@
 {
   "title": "Homelab Launcher",
   "subtitle": "SSH sessions and safe maintenance actions",
-  "devices": [
-    { "name": "VPS",       "alias": "vps",      "color": "#3B82F6", "apt": true },
-    { "name": "Debian-VM", "alias": "debian",   "color": "#22C55E", "apt": true },
-    { "name": "Pizero2",   "alias": "pizero2",  "color": "#A855F7", "apt": true, "actions": [{ "label": "Pi-hole version", "command": "pihole -v" }] },
-    { "name": "TrueNAS",   "alias": "truenas",  "color": "#06B6D4" },
-    { "name": "Home Assistant", "alias": "ha", "color": "#41BDF5", "actions": [{ "label": "Core logs", "command": "ha core logs" }] },
-    { "name": "OrangePi",  "alias": "orangepi", "color": "#F97316", "apt": true },
-    { "name": "OpenWRT",   "alias": "openwrt",  "color": "#84CC16", "actions": [{ "label": "System logs", "command": "logread" }] }
-  ]
+  "devices": []
 }
