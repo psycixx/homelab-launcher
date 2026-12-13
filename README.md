@@ -1,6 +1,6 @@
 # Homelab Launcher
 
-Homelab Launcher displays SSH hosts as tiles and opens connections in Windows Terminal.
+Homelab Launcher displays SSH hosts as tiles and opens connections in Windows Terminal. Discover existing SSH aliases or manage additional connections directly in the launcher.
 
 ## Requirements
 
@@ -42,15 +42,21 @@ Host my-server
 
 Replace the address and username with your actual connection details. The name following `Host` is the alias displayed in the launcher. Uncomment and configure the port or key file only if required. Save the file and test the connection with `ssh my-server`.
 
-The launcher reads the configuration on every startup: added aliases appear and removed aliases disappear. It supports multiple names on a single `Host` line and included configuration files. Patterns such as `Host *` and exclusions such as `!server` do not create tiles. Conditional includes inside `Host` or `Match` blocks may produce a displayed list that differs from the effective SSH rules; SSH itself determines the connection behavior. The launcher does not modify existing SSH configuration. The SSH configuration shortcut can create an empty file on request if none exists.
+The launcher reads the configuration on every startup: added aliases appear and removed aliases disappear. It supports multiple names on a single `Host` line and included configuration files. Patterns such as `Host *` and exclusions such as `!server` do not create tiles. Conditional includes inside `Host` or `Match` blocks may produce a displayed list that differs from the effective SSH rules; SSH itself determines the connection behavior. The launcher does not modify existing SSH configuration. The SSH configuration shortcut can create an empty file on request if none exists. Launcher-managed connections are separate and do not require a matching SSH configuration entry.
 
 ## Customize hosts and actions
 
-On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with default settings. It contains display names and actions, not connection details. The shipped defaults contain no host entries. Your local configuration is never uploaded. Use **Konfiguration** to edit the JSON in the launcher with validation and a backup (`devices.json.bak`). **SSH-Konfiguration** opens the SSH file in Notepad; save it and use **Neu laden** to refresh. Alternatively, edit the JSON manually:
+On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with empty generic defaults. Your settings stay on your Windows computer.
 
-```powershell
-notepad "$env:LOCALAPPDATA\HomelabLauncher\devices.json"
-```
+Use **Systeme verwalten** to open the graphical configuration manager:
+
+- Change the launcher title and subtitle.
+- Add a new system with an alias, hostname or IP address, optional SSH username, port (default 22), and optional path to an SSH key file.
+- Edit display names, tab colors, APT buttons, visibility, and individual remote actions using the device editor.
+- Remove launcher-managed systems, or hide and restore aliases discovered in your existing SSH configuration. Existing SSH files are never deleted or rewritten.
+- Save and reload. The previous configuration is backed up as `devices.json.bak`; unsaved changes can be cancelled.
+
+New launcher-managed systems are stored in the local JSON, not in OpenSSH's config. The launcher passes explicit connection options to OpenSSH while retaining its normal host-key verification. The alias is not automatically usable by typing `ssh alias` outside the launcher. Use **SSH-Konfiguration** if you want to maintain global SSH aliases separately. Use **JSON bearbeiten** for advanced raw JSON editing.
 
 Example with two hosts:
 
@@ -84,7 +90,10 @@ Example with two hosts:
 - `apt: true` displays the **APT update** button. If false or omitted, the button is hidden. Enable it only on suitable Debian or Ubuntu systems.
 - `actions` defines additional buttons. `label` is the button caption and `command` is the command executed on the remote host. An empty or omitted list adds no buttons.
 
-Save valid JSON and restart the launcher. New SSH aliases without a JSON entry initially display only the SSH button. Add an entry to customize their names, colors, or options. Removing only the JSON entry restores the default tile; remove the SSH alias to remove the tile entirely.
+- `hidden: true` hides a system from the main window without removing its settings.
+- Optional `connection` makes the system launcher-managed; provide `host`, optional `user`, `port` (default 22), and optional `identityFile` path. Never put passwords or key contents into JSON.
+
+Save valid JSON and restart the launcher. New SSH aliases without a JSON entry initially display only the SSH button. Add an entry to customize their names, colors, or options. Removing a JSON customization for an existing SSH alias restores the default tile. Hide the alias in the manager to remove it from the dashboard without modifying SSH. Removing a launcher-managed entry deletes that local connection.
 
 New installations ship with an empty list of device customizations. Existing concrete SSH aliases appear automatically. Enable APT and configure additional actions locally as needed.
 
@@ -103,6 +112,6 @@ Run `Build.ps1` with Windows PowerShell 5.1. The resulting executable is located
 
 ## Privacy and license
 
-Device customizations and SSH configuration are local to the current Windows user. The launcher does not send them to GitHub. Checking for updates makes an anonymous HTTPS request to GitHub, which receives normal connection metadata (such as your IP address). Never commit local settings or SSH files. Distributable builds embed only the empty, generic device defaults.
+Device customizations, launcher-managed connection details and SSH configuration are local to the current Windows user. The launcher does not send them to GitHub. Checking for updates makes an anonymous HTTPS request to GitHub, which receives normal connection metadata (such as your IP address). Never commit local settings or SSH files. Distributable builds embed only the empty, generic device defaults.
 
 Released under the [MIT License](LICENSE).
