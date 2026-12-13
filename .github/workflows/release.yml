@@ -18,7 +18,41 @@ jobs:
 
       - name: Build executable
         shell: powershell
-        run: .\Build.ps1
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v\d+\.\d+(?:\.\d+)?
+
+      - name: Create release archive
+        shell: powershell
+        run: |
+          $version = "${{ github.ref_name }}"
+          New-Item -ItemType Directory -Force package
+          Copy-Item dist\HomelabLauncher.exe package\
+          Copy-Item Install.cmd package\
+          Copy-Item Install.ps1 package\
+          Copy-Item README.md package\
+
+          Compress-Archive `
+            -Path package\* `
+            -DestinationPath "HomelabLauncher-$version.zip"
+
+      - name: Publish GitHub release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ github.ref_name }}"
+          gh release create $version `
+            "HomelabLauncher-$version.zip" `
+            --verify-tag `
+            --title "Homelab Launcher $version" `
+            --generate-notes
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Release creation failed."
+          }
+) { throw 'Invalid stable release tag.' }
+          .\Build.ps1 -Version $tag.Substring(1)
 
       - name: Create release archive
         shell: powershell
