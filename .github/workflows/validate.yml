@@ -1,0 +1,28 @@
+name: Validate Windows build
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell and build
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Install.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw ($errors | Out-String) }
+          }
+          .\Build.ps1 -Version 1.2.3
+          $exe = Join-Path $PWD 'dist\HomelabLauncher.exe'
+          if ([Reflection.AssemblyName]::GetAssemblyName($exe).Version -ne [version]'1.2.3.0') { throw 'Incorrect assembly version' }
+          $assembly = [Reflection.Assembly]::ReflectionOnlyLoadFrom($exe)
+          foreach ($name in @('Launcher.ps1','Updater.ps1','devices.json')) {
+            if ($assembly.GetManifestResourceNames() -notcontains $name) { throw "Missing resource: $name" }
+          }
