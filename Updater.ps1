@@ -27,6 +27,46 @@ function Confirm-ReleaseArchive([string]$Archive, [string]$Digest, [long]$Size) 
     }
 }
 
+
+function Get-NativeErrorCode {
+    param([Exception]$Exception)
+    while ($null -ne $Exception) {
+        if ($Exception -is [ComponentModel.Win32Exception]) { return $Exception.NativeErrorCode }
+        $Exception = $Exception.InnerException
+    }
+    return -1
+}
+
+function Invoke-LauncherRestart {
+    param([string]$Target)
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $Target
+    $start.WorkingDirectory = [IO.Path]::GetDirectoryName($Target)
+    $start.UseShellExecute = $false
+    foreach ($name in @('HOMELAB_UPDATE_TARGET', 'HOMELAB_UPDATE_STAGE', 'HOMELAB_UPDATE_PID', 'HOMELAB_UPDATE_START')) {
+        $start.EnvironmentVariables.Remove($name)
+    }
+    $newProcess = [Diagnostics.Process]::Start($start)
+    $newProcess.Dispose()
+}
+
+function Start-UpdatedLauncher {
+    param([string]$Target)
+    # A freshly replaced executable can be briefly busy. Do not change permissions,
+    # remove download markings, elevate, or bypass security software.
+    $delays = @(300, 600, 1200, 2000)
+    for ($attempt = 0; $attempt -le $delays.Count; $attempt++) {
+        try {
+            Invoke-LauncherRestart -Target $Target
+            return
+        } catch {
+            $code = Get-NativeErrorCode -Exception $_.Exception
+            if ($code -notin @(5, 32, 33) -or $attempt -eq $delays.Count) { throw }
+            Start-Sleep -Milliseconds $delays[$attempt]
+        }
+    }
+}
+
 $target = $env:HOMELAB_UPDATE_TARGET
 $stage = $env:HOMELAB_UPDATE_STAGE
 $parent = $null
@@ -34,6 +74,8 @@ $mutex = $null
 $locked = $false
 $replaced = $false
 $backup = $null
+$phase = 'Initialization'
+$rollbackStatus = ''
 try {
     $parent = [Diagnostics.Process]::GetProcessById([int]$env:HOMELAB_UPDATE_PID)
     [void]$parent.Handle
@@ -53,6 +95,7 @@ try {
     # Public repository: no account, token or GitHub CLI required.
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $headers = @{ Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+    $phase = 'Release check'
     $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/psycixx/homelab-launcher/releases/latest' -Headers $headers -UserAgent 'HomelabLauncher' -TimeoutSec 30
     if ($release.draft -or $release.prerelease) { throw 'Not a stable published release.' }
     $latest = ConvertFrom-ReleaseTag $release.tag_name
@@ -77,6 +120,7 @@ try {
         'Homelab Launcher - Update', 'YesNo', 'Question', 'Button2')
     if ($answer -ne 'Yes' -or $parent.HasExited) { return }
 
+    $phase = 'Download and verification'
     $archive = Join-Path $stage $assetName
     $downloadUrl = "https://github.com/psycixx/homelab-launcher/releases/download/$($release.tag_name)/$assetName"
     if ($asset.browser_download_url -cne $downloadUrl) { throw 'Unexpected release download URL.' }
@@ -100,35 +144,46 @@ try {
     if ($parent.HasExited) { return }
 
     # The launcher polls this marker and closes only after verification.
+    $phase = 'Waiting for launcher shutdown'
     [IO.File]::WriteAllText((Join-Path $stage 'ready'), 'ready')
     if (-not $parent.WaitForExit(30000)) { throw 'Launcher did not close; no update installed.' }
+    # Release the old process handle before replacing and starting the executable.
+    $parent.Dispose()
+    $parent = $null
     if ([Reflection.AssemblyName]::GetAssemblyName($target).Version -ne $installed) {
         throw 'Launcher changed during the update; please try again.'
     }
 
     # Stage and target are on the same volume; preserve the old binary.
+    $phase = 'Replacing executable'
     $backup = $target + '.previous-' + [guid]::NewGuid().ToString('N') + '.bak'
     [IO.File]::Replace($candidate, $target, $backup)
     $replaced = $true
+    $phase = 'Restarting updated launcher'
     try {
-        $start = [Diagnostics.ProcessStartInfo]::new()
-        $start.FileName = $target
-        $start.WorkingDirectory = [IO.Path]::GetDirectoryName($target)
-        $start.UseShellExecute = $false
-        foreach ($name in @('HOMELAB_UPDATE_TARGET', 'HOMELAB_UPDATE_STAGE', 'HOMELAB_UPDATE_PID', 'HOMELAB_UPDATE_START')) {
-            $start.EnvironmentVariables.Remove($name)
-        }
-        $newProcess = [Diagnostics.Process]::Start($start)
-        $newProcess.Dispose()
+        # Allow Windows to release image handles and finish scanning the new file.
+        Start-Sleep -Milliseconds 500
+        Start-UpdatedLauncher -Target $target
     } catch {
-        # Restore the previous binary if Windows could not start the replacement.
-        [IO.File]::Replace($backup, $target, (Join-Path $stage 'failed.exe'))
-        $replaced = $false
-        throw
+        $restartFailure = $_
+        try {
+            [IO.File]::Replace($backup, $target, (Join-Path $stage 'failed.exe'))
+            $replaced = $false
+            $rollbackStatus = 'Previous version restored. Start the launcher manually.'
+        } catch {
+            $rollbackStatus = 'Automatic rollback failed. Keep the backup and restore it manually with the launcher closed.'
+        }
+        throw $restartFailure
     }
     Show-UpdateMessage ("Updated to $($release.tag_name). Previous executable saved as:" + [Environment]::NewLine + $backup)
 } catch {
-    $message = $_.Exception.Message
+    $code = Get-NativeErrorCode -Exception $_.Exception
+    $message = $phase + ': ' + $_.Exception.Message
+    if ($code -ge 0) { $message += [Environment]::NewLine + "Windows error: $code" }
+    if ($rollbackStatus) { $message += [Environment]::NewLine + $rollbackStatus }
+    if ($phase -eq 'Restarting updated launcher' -and $code -eq 5) {
+        $message += [Environment]::NewLine + 'If Windows continues to deny execution, check Windows Security protection history and file permissions. Do not disable protection.'
+    }
     if ($backup -and (Test-Path -LiteralPath $backup)) { $message += [Environment]::NewLine + "Previous executable: $backup" }
     Show-UpdateMessage $message 'Error'
 } finally {
