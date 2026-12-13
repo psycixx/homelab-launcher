@@ -13,7 +13,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Install.ps1')) {
+          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Build-Setup.ps1','Install.ps1')) {
             $tokens = $null
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
@@ -30,3 +30,10 @@ jobs:
           foreach ($name in @('Launcher.ps1','Updater.ps1','devices.json')) {
             if ($assembly.GetManifestResourceNames() -notcontains $name) { throw "Missing resource: $name" }
           }
+
+      - name: Build and test Windows installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\Build-Setup.ps1
+          .\tests\Installer.Tests.ps1
