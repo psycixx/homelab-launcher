@@ -19,6 +19,15 @@ Alternatively, run `HomelabLauncher.exe` directly without installing it.
 
 To update an installation, close the launcher, extract the new ZIP, and run `Install.cmd` again. The application is installed in `%LOCALAPPDATA%\Programs\Homelab Launcher`. Your settings are preserved.
 
+For releases with built-in updates, use **Auf Updates pruefen**. The private repository requires GitHub CLI installed and authenticated once:
+
+```powershell
+winget install --id GitHub.cli -e
+gh auth login --hostname github.com --web
+```
+
+Restart the launcher after installing the CLI. The updater checks stable releases, asks before installing, validates the GitHub SHA-256 digest and executable version, replaces only the executable, and restarts the launcher. No GitHub token is stored by the launcher. The previous executable is retained beside the current one as a `.bak` file; to roll back, close the launcher and copy that backup over the executable. Settings and open SSH sessions are not modified. The first upgrade from a release without this feature still requires manual installation.
+
 ## SSH configuration
 
 The SSH configuration file is named `config`, without a file extension, and is located at `%USERPROFILE%\.ssh\config`. If it already exists, keep it and add your hosts. Otherwise, run:
@@ -44,7 +53,7 @@ The launcher reads the configuration on every startup: added aliases appear and 
 
 ## Customize hosts and actions
 
-On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with default settings. It contains display names and actions, not connection details. To edit it, run:
+On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with default settings. It contains display names and actions, not connection details. Use **Konfiguration** to edit the JSON in the launcher with validation and a backup (`devices.json.bak`). **SSH-Konfiguration** opens the SSH file in Notepad; save it and use **Neu laden** to refresh. Alternatively, edit the JSON manually:
 
 ```powershell
 notepad "$env:LOCALAPPDATA\HomelabLauncher\devices.json"
