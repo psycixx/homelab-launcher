@@ -3,6 +3,14 @@ $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+(?:\.\d+){0,2}$') { throw 'Invalid build version.' }
 $v = [version]$Version
 $Version = '{0}.{1}.{2}.{3}' -f $v.Major, $v.Minor, [Math]::Max(0, $v.Build), [Math]::Max(0, $v.Revision)
+# Only generic defaults may be embedded in a distributable executable.
+$defaults = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'devices.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($defaults.title -cne 'Homelab Launcher' -or
+    $defaults.subtitle -cne 'SSH sessions and safe maintenance actions' -or
+    $defaults.devices -isnot [array] -or $defaults.devices.Count -ne 0 -or
+    @($defaults.PSObject.Properties.Name | Where-Object { $_ -notin @('title','subtitle','devices') }).Count -ne 0) {
+    throw 'Build refused: devices.json must contain only the generic empty defaults.'
+}
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $compiler)) { throw 'The .NET Framework C# compiler was not found.' }
 $output = Join-Path $PSScriptRoot 'dist'
