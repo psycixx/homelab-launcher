@@ -67,7 +67,7 @@ function Get-LauncherConfig {
 function Get-SshAliases {
     param([Parameter(Mandatory)][string]$ConfigFile)
     if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
-        throw "SSH configuration not found: $ConfigFile"
+        return @()
     }
     $sshDir = Split-Path -Parent $ConfigFile
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -384,10 +384,20 @@ $toolbar.Margin = '30,0,24,8'
 [void]$root.Children.Add($toolbar)
 [void]$toolbar.Children.Add((New-ActionButton -Caption 'Konfiguration' -AccentColor '#202A33' -Action { Edit-LauncherConfig }))
 [void]$toolbar.Children.Add((New-ActionButton -Caption 'SSH-Konfiguration' -AccentColor '#202A33' -Action {
-    Start-Process -FilePath notepad.exe -ArgumentList (Quote-Argument $sshConfig)
+    try {
+        if (-not (Test-Path -LiteralPath $sshConfig -PathType Leaf)) {
+            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $sshConfig))
+            # Create an empty file without overwriting an existing configuration.
+            $stream = [IO.File]::Open($sshConfig, [IO.FileMode]::OpenOrCreate)
+            $stream.Dispose()
+        }
+        Start-Process -FilePath notepad.exe -ArgumentList (Quote-Argument $sshConfig)
+    } catch {
+        [void][Windows.MessageBox]::Show($_.Exception.Message, 'Homelab Launcher', 'OK', 'Error')
+    }
 }))
 [void]$toolbar.Children.Add((New-ActionButton -Caption 'Neu laden' -AccentColor '#202A33' -Action { Restart-Launcher }))
-$updateButton = New-ActionButton -Caption 'Auf Updates pruefen' -AccentColor '#243A50' -Action { Start-LauncherUpdate }
+$updateButton = New-ActionButton -Caption ('Auf Updates pr' + [char]0x00FC + 'fen') -AccentColor '#243A50' -Action { Start-LauncherUpdate }
 [void]$toolbar.Children.Add($updateButton)
 if ($env:HOMELAB_LAUNCHER_EXE) {
     $versionText = [Windows.Controls.TextBlock]::new()
@@ -416,7 +426,7 @@ $scroll.Content = $devicesPanel
 
 if ($visibleDevices.Count -eq 0) {
     $emptyMessage = [Windows.Controls.TextBlock]::new()
-    $emptyMessage.Text = 'Keine konkreten SSH-Aliase in der Konfiguration gefunden.'
+    $emptyMessage.Text = 'Keine SSH-Aliase gefunden. Oeffne die SSH-Konfiguration, ergaenze deine Hosts und lade den Launcher neu.'
     $emptyMessage.Foreground = $script:MutedBrush
     $emptyMessage.Margin = '6,12,6,12'
     $emptyMessage.TextWrapping = 'Wrap'
