@@ -32,7 +32,7 @@ jobs:
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v' + (Get-Content VERSION -Raw).Trim() }
           if ($tag -notmatch '^v\d+\.\d+(?:\.\d+)?$') { throw 'Invalid stable release tag.' }
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_TAG=$tag" -Encoding UTF8
-          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Build-Setup.ps1','Install.ps1')) {
+          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Build-Setup.ps1','Install.ps1','Test-ReleaseMalware.ps1')) {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
             if ($errors.Count) { throw (($errors | ForEach-Object { $_.Message }) -join '; ') }
@@ -68,6 +68,12 @@ jobs:
           $files = @('HomelabLauncher-Setup.exe', "HomelabLauncher-$env:RELEASE_TAG.zip")
           $files | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant(), $_ } |
             Set-Content -LiteralPath SHA256SUMS.txt -Encoding ASCII
+
+      - name: Scan release files with Microsoft Defender
+        shell: powershell
+        timeout-minutes: 10
+        run: |
+          .\Test-ReleaseMalware.ps1 -Paths @('dist\HomelabLauncher.exe','HomelabLauncher-Setup.exe',"HomelabLauncher-$env:RELEASE_TAG.zip")
 
       - name: Publish GitHub release
         shell: powershell
