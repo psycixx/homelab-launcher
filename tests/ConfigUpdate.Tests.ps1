@@ -36,7 +36,7 @@ try {
     $length = (Get-Item -LiteralPath $temp).Length
     $digest = 'sha256:' + (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash
     Confirm-ReleaseArchive -Archive $temp -Digest $digest -Size $length
-    foreach ($bad in @('sha256:' + ('0' * 64), 'missing')) {
+    foreach ($bad in @(('sha256:' + ('0' * 64)), 'missing')) {
         $rejected = $false
         try { Confirm-ReleaseArchive -Archive $temp -Digest $bad -Size $length } catch { $rejected = $true }
         if (-not $rejected) { throw 'Invalid archive digest accepted.' }
