@@ -45,6 +45,7 @@ function Get-LauncherConfig {
         throw 'devices.json must contain a devices array.'
     }
 
+    $seen = @{}
     foreach ($device in $config.devices) {
         # Optional JSON fields must exist before access under StrictMode.
         if (-not $device.PSObject.Properties['actions']) {
@@ -53,11 +54,45 @@ function Get-LauncherConfig {
         if (-not $device.PSObject.Properties['apt']) {
             $device | Add-Member -NotePropertyName apt -NotePropertyValue $false
         }
-        if ([string]::IsNullOrWhiteSpace($device.name) -or [string]::IsNullOrWhiteSpace($device.alias)) {
+        if (-not $device.PSObject.Properties['hidden']) {
+            $device | Add-Member -NotePropertyName hidden -NotePropertyValue $false
+        }
+        if ($null -eq $device.actions) { $device.actions = @() }
+        if ($device.actions -isnot [array] -or $device.apt -isnot [bool] -or $device.hidden -isnot [bool]) {
+            throw 'Actions must be an array; apt and hidden must be boolean.'
+        }
+        if (-not $device.PSObject.Properties['name'] -or -not $device.PSObject.Properties['alias'] -or
+            $device.name -isnot [string] -or $device.alias -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($device.name) -or [string]::IsNullOrWhiteSpace($device.alias)) {
             throw 'Each device needs a name and SSH alias.'
         }
         if ($device.alias -notmatch '^[a-zA-Z0-9._-]+$' -or $device.alias.StartsWith('-')) {
             throw "Invalid SSH alias in devices.json: $($device.alias)"
+        }
+        if ($seen.ContainsKey($device.alias)) { throw "Duplicate SSH alias: $($device.alias)" }
+        $seen[$device.alias] = $true
+        if ($device.PSObject.Properties['connection'] -and $null -ne $device.connection) {
+            $connection = $device.connection
+            if (-not $connection.PSObject.Properties['host'] -or $connection.host -isnot [string] -or
+                $connection.host -notmatch '^[A-Za-z0-9._:%-]+$' -or $connection.host.StartsWith('-')) {
+                throw 'Enter a valid hostname or IP address without whitespace.'
+            }
+            if (-not $connection.PSObject.Properties['user']) { $connection | Add-Member -NotePropertyName user -NotePropertyValue '' }
+            if (-not $connection.PSObject.Properties['port']) { $connection | Add-Member -NotePropertyName port -NotePropertyValue 22 }
+            if (-not $connection.PSObject.Properties['identityFile']) { $connection | Add-Member -NotePropertyName identityFile -NotePropertyValue '' }
+            if ($connection.user -isnot [string] -or ($connection.user -and
+                ($connection.user -notmatch '^[A-Za-z0-9_.@\\-]+$' -or $connection.user.StartsWith('-')))) {
+                throw 'Invalid SSH username.'
+            }
+            $port = 0
+            if (-not [int]::TryParse([string]$connection.port, [ref]$port) -or $port -lt 1 -or $port -gt 65535) {
+                throw 'SSH port must be between 1 and 65535.'
+            }
+            $connection.port = $port
+            if ($connection.identityFile -isnot [string] -or $connection.identityFile -match '[\x00-\x1f"]') {
+                throw 'Invalid identity file path.'
+            }
+            if ($connection.identityFile.StartsWith('-')) { throw 'Identity file path must not begin with a dash.' }
         }
         if (-not $device.PSObject.Properties['color']) { $device | Add-Member -NotePropertyName color -NotePropertyValue '#65A8FF' }
         if (-not $device.color) { $device.color = '#65A8FF' }
@@ -65,7 +100,9 @@ function Get-LauncherConfig {
             throw "Invalid tab color for $($device.name). Use #RRGGBB."
         }
         foreach ($action in @($device.actions)) {
-            if ([string]::IsNullOrWhiteSpace($action.label) -or [string]::IsNullOrWhiteSpace($action.command)) {
+            if ($null -eq $action -or -not $action.PSObject.Properties['label'] -or -not $action.PSObject.Properties['command'] -or
+                $action.label -isnot [string] -or $action.command -isnot [string] -or
+                [string]::IsNullOrWhiteSpace($action.label) -or [string]::IsNullOrWhiteSpace($action.command)) {
                 throw "Every custom action for $($device.name) needs label and command."
             }
         }
@@ -117,12 +154,24 @@ function Get-SshAliases {
 }
 
 function Get-VisibleDevices {
-    param([Parameter(Mandatory)]$Config, [AllowEmptyCollection()][string[]]$Aliases)
+    param([Parameter(Mandatory)]$Config, [AllowEmptyCollection()][string[]]$Aliases,
+          [switch]$IncludeHidden, [switch]$IncludeDormant)
     $configured = @{}
     foreach ($device in $Config.devices) { $configured[$device.alias] = $device }
     foreach ($alias in $Aliases) {
-        if ($configured.ContainsKey($alias)) { $configured[$alias] }
-        else { [pscustomobject]@{ name = $alias; alias = $alias; color = '#65A8FF'; apt = $false; actions = @() } }
+        if ($configured.ContainsKey($alias)) {
+            $device = $configured[$alias]
+            if ($IncludeHidden -or -not $device.PSObject.Properties['hidden'] -or -not $device.hidden) { $device }
+            $configured.Remove($alias)
+        } else {
+            [pscustomobject]@{ name = $alias; alias = $alias; color = '#65A8FF'; apt = $false; hidden = $false; actions = @() }
+        }
+    }
+    # Keep local, launcher-managed hosts visible even without a matching SSH config alias.
+    foreach ($device in $Config.devices) {
+        if (-not $configured.ContainsKey($device.alias)) { continue }
+        if (-not $IncludeDormant -and (-not $device.PSObject.Properties['connection'] -or $null -eq $device.connection)) { continue }
+        if ($IncludeHidden -or -not $device.PSObject.Properties['hidden'] -or -not $device.hidden) { $device }
     }
 }
 
@@ -142,19 +191,28 @@ function Start-TerminalTab {
         return
     }
 
-    # -t allocates a terminal for sudo prompts. -NoExit intentionally keeps the tab open.
-    $sshCommand = if ([string]::IsNullOrWhiteSpace($RemoteCommand)) {
-        "ssh '$($Device.alias)'"
-    } else {
-        $escapedCommand = $RemoteCommand.Replace("'", "''")
-        "ssh -t '$($Device.alias)' '$escapedCommand'"
+    # Explicit connection options apply only to launcher-managed hosts.
+    # Encode a PowerShell command built from individually quoted literal arguments.
+    $sshArguments = @()
+    if (-not [string]::IsNullOrWhiteSpace($RemoteCommand)) { $sshArguments += '-t' }
+    if ($Device.PSObject.Properties['connection'] -and $null -ne $Device.connection) {
+        $connection = $Device.connection
+        $sshArguments += @('-o', ('HostName=' + $connection.host), '-p', [string]$connection.port)
+        if ($connection.user) { $sshArguments += @('-l', $connection.user) }
+        if ($connection.identityFile) { $sshArguments += @('-i', $connection.identityFile) }
     }
+    $sshArguments += $Device.alias
+    if (-not [string]::IsNullOrWhiteSpace($RemoteCommand)) { $sshArguments += $RemoteCommand }
+    # Leave the simple flags unquoted for readability; everything else is a literal.
+    $sshCommand = 'ssh ' + (($sshArguments | ForEach-Object {
+        "'" + ([string]$_).Replace("'", "''") + "'"
+    }) -join ' ')
     # Encode the PowerShell command so Windows Terminal and Windows PowerShell
     # do not reinterpret shell operators or quotes in the remote command.
     $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($sshCommand))
     $arguments = @(
         '-w', '0', 'new-tab',
-        '--title', (Quote-Argument $Device.name),
+        '--title', (Quote-Argument ($Device.name -replace '[\x00-\x1f";\\]', '_')),
         '--tabColor', (Quote-Argument $Device.color),
         'powershell.exe', '-NoExit', '-NoLogo', '-EncodedCommand', $encodedCommand
     ) -join ' '
@@ -381,7 +439,7 @@ $title.FontSize = 26
 $title.FontWeight = 'SemiBold'
 [void]$header.Children.Add($title)
 $subtitle = [Windows.Controls.TextBlock]::new()
-$subtitle.Text = 'SSH-Zugriff und Wartung für deine Systeme'
+$subtitle.Text = if ($config.PSObject.Properties['subtitle'] -and $config.subtitle) { [string]$config.subtitle } else { 'SSH-Zugriff und Wartung für deine Systeme' }
 $subtitle.Margin = '0,4,0,0'
 $subtitle.Foreground = $script:MutedBrush
 [void]$header.Children.Add($subtitle)
