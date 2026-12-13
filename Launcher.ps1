@@ -308,6 +308,325 @@ function Edit-LauncherConfig {
     if ($dialog.ShowDialog() -eq $true) { Restart-Launcher }
 }
 
+
+function Save-ManagerConfig {
+    param([string]$Path, [string]$Original, $Config)
+    $json = ConvertTo-Json -InputObject $Config -Depth 30
+    [void](Get-LauncherConfig -Json $json)
+    if ((Get-Content -LiteralPath $Path -Raw -Encoding UTF8) -cne $Original) {
+        throw 'Configuration changed outside the editor. Reopen it before saving.'
+    }
+    $temp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    try {
+        [IO.File]::WriteAllText($temp, $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Replace($temp, $Path, ($Path + '.bak'))
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Show-DeviceEditor {
+    param($Owner, $Device, [string[]]$ReservedAliases)
+    $isNew = $null -eq $Device
+    $draft = if ($isNew) {
+        [pscustomobject]@{ name = ''; alias = ''; color = '#65A8FF'; apt = $false; hidden = $false; actions = @();
+            connection = [pscustomobject]@{ host = ''; user = ''; port = 22; identityFile = '' } }
+    } else {
+        ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $Device -Depth 30)
+    }
+    $managed = $draft.PSObject.Properties['connection'] -and $null -ne $draft.connection
+    $dialog = [Windows.Markup.XamlReader]::Parse(@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="System bearbeiten" Width="760" Height="720" MinWidth="580" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="13">
+  <DockPanel Margin="18">
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+      <Button x:Name="save" Content="&#220;bernehmen" Width="126" Padding="8,6" Margin="0,0,8,0" IsDefault="True"/>
+      <Button Content="Abbrechen" Width="110" Padding="8,6" IsCancel="True"/>
+    </StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+        <TextBlock Text="System und Darstellung" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,12"/>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Label Content="SSH-Alias" Target="{Binding ElementName=alias}" VerticalAlignment="Center"/>
+          <TextBox x:Name="alias" Grid.Column="1" Margin="0,3" Padding="6"/>
+          <Label Grid.Row="1" Content="Anzeigename" Target="{Binding ElementName=deviceName}" VerticalAlignment="Center"/>
+          <TextBox x:Name="deviceName" Grid.Row="1" Grid.Column="1" Margin="0,3" Padding="6"/>
+          <Label Grid.Row="2" Content="Tab-Farbe" Target="{Binding ElementName=color}" VerticalAlignment="Center"/>
+          <DockPanel Grid.Row="2" Grid.Column="1" Margin="0,3">
+            <Button x:Name="chooseColor" DockPanel.Dock="Right" Content="Farbe w&#228;hlen..." Margin="8,0,0,0" Padding="8,4"/>
+            <TextBox x:Name="color" Padding="6"/>
+          </DockPanel>
+          <WrapPanel Grid.Row="3" Grid.Column="1" Margin="0,8,0,4">
+            <CheckBox x:Name="apt" Content="APT-Update anzeigen" Margin="0,0,20,0"/>
+            <CheckBox x:Name="visible" Content="Im Launcher anzeigen"/>
+          </WrapPanel>
+        </Grid>
+        <GroupBox Header="SSH-Verbindung" Margin="0,16,0,0" Padding="8">
+          <StackPanel>
+            <TextBlock x:Name="connectionNote" TextWrapping="Wrap" Foreground="#475569" Margin="0,0,0,8"/>
+            <Grid x:Name="connectionFields">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="132"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Label Content="Host / IP-Adresse" Target="{Binding ElementName=hostName}" VerticalAlignment="Center"/>
+              <TextBox x:Name="hostName" Grid.Column="1" Margin="0,3" Padding="6"/>
+              <Label Grid.Row="1" Content="Benutzer (optional)" Target="{Binding ElementName=userName}" VerticalAlignment="Center"/>
+              <TextBox x:Name="userName" Grid.Row="1" Grid.Column="1" Margin="0,3" Padding="6"/>
+              <Label Grid.Row="2" Content="Port" Target="{Binding ElementName=port}" VerticalAlignment="Center"/>
+              <TextBox x:Name="port" Grid.Row="2" Grid.Column="1" Width="110" HorizontalAlignment="Left" Margin="0,3" Padding="6"/>
+              <Label Grid.Row="3" Content="Schl&#252;sseldatei (opt.)" Target="{Binding ElementName=identityFile}" VerticalAlignment="Center"/>
+              <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,3">
+                <Button x:Name="browseKey" DockPanel.Dock="Right" Content="Ausw&#228;hlen..." Padding="8,4" Margin="8,0,0,0"/>
+                <TextBox x:Name="identityFile" Padding="6"/>
+              </DockPanel>
+            </Grid>
+          </StackPanel>
+        </GroupBox>
+        <TextBlock Text="Eigene Aktionen" FontSize="16" FontWeight="SemiBold" Margin="0,18,0,5"/>
+        <TextBlock Text="Beschriftung und SSH-Befehl direkt in der Tabelle bearbeiten." TextWrapping="Wrap" Foreground="#475569" Margin="0,0,0,8"/>
+        <DataGrid x:Name="actions" Height="145" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Beschriftung" Binding="{Binding label, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
+            <DataGridTextColumn Header="Remote-Befehl" Binding="{Binding command, UpdateSourceTrigger=PropertyChanged}" Width="3*"/>
+          </DataGrid.Columns>
+        </DataGrid>
+        <WrapPanel Margin="0,8,0,4">
+          <Button x:Name="addAction" Content="+ Aktion" Padding="10,5" Margin="0,0,8,0"/>
+          <Button x:Name="removeAction" Content="Aktion entfernen" Padding="10,5"/>
+        </WrapPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>
+'@)
+    $dialog.Owner = $Owner
+    $dialog.MaxHeight = [Windows.SystemParameters]::WorkArea.Height - 30
+    $ui = @{}
+    foreach ($id in @('alias','deviceName','color','chooseColor','apt','visible','connectionNote','connectionFields',
+                      'hostName','userName','port','identityFile','browseKey','actions','addAction','removeAction','save')) {
+        $ui[$id] = $dialog.FindName($id)
+    }
+    if ($isNew) { $dialog.Title = 'System hinzuf' + [char]0x00FC + 'gen' }
+    $ui.alias.Text = $draft.alias
+    $ui.alias.IsReadOnly = -not $isNew
+    $ui.deviceName.Text = $draft.name
+    $ui.color.Text = $draft.color
+    $ui.apt.IsChecked = [bool]$draft.apt
+    $ui.visible.IsChecked = -not ($draft.PSObject.Properties['hidden'] -and $draft.hidden)
+    if ($managed) {
+        $ui.connectionNote.Text = 'Diese Verbindung wird nur im Launcher gespeichert. Keine Passwoerter oder privaten Schluessel eingeben; optional nur den Dateipfad.'
+        $ui.hostName.Text = $draft.connection.host
+        $ui.userName.Text = $draft.connection.user
+        $ui.port.Text = [string]$draft.connection.port
+        $ui.identityFile.Text = $draft.connection.identityFile
+    } else {
+        $ui.connectionNote.Text = 'Dieser Alias wird aus deiner bestehenden SSH-Konfiguration gelesen. Verbindungsdaten bleiben dort unveraendert.'
+        $ui.connectionFields.Visibility = 'Collapsed'
+    }
+    $rows = [Collections.ObjectModel.ObservableCollection[object]]::new()
+    foreach ($action in @($draft.actions)) { $rows.Add($action) }
+    $ui.actions.ItemsSource = $rows
+    $ui.addAction.Add_Click({
+        [void]$ui.actions.CommitEdit()
+        $row = [pscustomobject]@{ label = ''; command = '' }
+        $rows.Add($row)
+        $ui.actions.SelectedItem = $row
+        $ui.actions.ScrollIntoView($row)
+    }.GetNewClosure())
+    $ui.removeAction.Add_Click({
+        [void]$ui.actions.CancelEdit()
+        if ($null -ne $ui.actions.SelectedItem) { [void]$rows.Remove($ui.actions.SelectedItem) }
+    }.GetNewClosure())
+    $ui.browseKey.Add_Click({
+        $picker = [Microsoft.Win32.OpenFileDialog]::new()
+        $picker.Title = 'SSH-Schluesseldatei auswaehlen'
+        $picker.CheckFileExists = $true
+        if ($picker.ShowDialog($dialog)) { $ui.identityFile.Text = $picker.FileName }
+    }.GetNewClosure())
+    $ui.chooseColor.Add_Click({
+        try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $picker = [Windows.Forms.ColorDialog]::new()
+            try {
+                $picker.FullOpen = $true
+                if ($ui.color.Text -match '^#[a-fA-F0-9]{6}$') {
+                    $picker.Color = [Drawing.ColorTranslator]::FromHtml($ui.color.Text)
+                }
+                if ($picker.ShowDialog() -eq 'OK') {
+                    $ui.color.Text = '#{0:X2}{1:X2}{2:X2}' -f $picker.Color.R, $picker.Color.G, $picker.Color.B
+                }
+            } finally { $picker.Dispose() }
+        } catch { [void][Windows.MessageBox]::Show($dialog, $_.Exception.Message, 'Farbe', 'OK', 'Error') }
+    }.GetNewClosure())
+    $validate = ${function:Get-LauncherConfig}
+    $result = @{ value = $null }
+    $ui.save.Add_Click({
+        try {
+            if (-not $ui.actions.CommitEdit([Windows.Controls.DataGridEditingUnit]::Cell, $true) -or
+                -not $ui.actions.CommitEdit([Windows.Controls.DataGridEditingUnit]::Row, $true)) {
+                throw 'Please finish editing the action.'
+            }
+            $draft.alias = $ui.alias.Text.Trim()
+            if ($isNew -and $ReservedAliases -contains $draft.alias) { throw 'Dieser Alias ist bereits vorhanden.' }
+            $draft.name = $ui.deviceName.Text.Trim()
+            if (-not $draft.name) { $draft.name = $draft.alias }
+            $draft.color = $ui.color.Text.Trim()
+            $draft.apt = [bool]$ui.apt.IsChecked
+            $draft | Add-Member -NotePropertyName hidden -NotePropertyValue (-not [bool]$ui.visible.IsChecked) -Force
+            $draft.actions = @($rows | ForEach-Object { $_ })
+            if ($managed) {
+                $draft.connection.host = $ui.hostName.Text.Trim()
+                $draft.connection.user = $ui.userName.Text.Trim()
+                $draft.connection.port = $ui.port.Text.Trim()
+                $draft.connection.identityFile = $ui.identityFile.Text.Trim()
+            }
+            $test = [pscustomobject]@{ title = 'Validation'; devices = @($draft) }
+            $validated = & $validate -Json (ConvertTo-Json -InputObject $test -Depth 30)
+            $result.value = $validated.devices[0]
+            $dialog.DialogResult = $true
+        } catch { [void][Windows.MessageBox]::Show($dialog, $_.Exception.Message, 'System', 'OK', 'Error') }
+    }.GetNewClosure())
+    if ($dialog.ShowDialog() -eq $true) { return $result.value }
+}
+
+function Show-SystemManager {
+    $original = Get-Content -LiteralPath $script:ConfigPath -Raw -Encoding UTF8
+    $config = Get-LauncherConfig -Json $original
+    $sshAliases = @(Get-SshAliases -ConfigFile $sshConfig)
+    $entries = [Collections.ObjectModel.ObservableCollection[object]]::new()
+    foreach ($device in @(Get-VisibleDevices -Config $config -Aliases $sshAliases -IncludeHidden -IncludeDormant)) { $entries.Add($device) }
+    $dialog = [Windows.Markup.XamlReader]::Parse(@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Homelab Launcher - Systeme verwalten" Width="800" Height="620" MinWidth="590" MinHeight="440"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="13">
+  <DockPanel Margin="18">
+    <StackPanel DockPanel.Dock="Top">
+      <TextBlock Text="Launcher-Konfiguration" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12"/>
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Label Content="Titel" Target="{Binding ElementName=appTitle}" VerticalAlignment="Center"/>
+        <TextBox x:Name="appTitle" Grid.Column="1" Padding="6" Margin="0,3"/>
+        <Label Grid.Row="1" Content="Untertitel" Target="{Binding ElementName=appSubtitle}" VerticalAlignment="Center"/>
+        <TextBox x:Name="appSubtitle" Grid.Row="1" Grid.Column="1" Padding="6" Margin="0,3"/>
+      </Grid>
+      <TextBlock Text="Systeme" FontSize="17" FontWeight="SemiBold" Margin="0,14,0,6"/>
+      <TextBlock Text="Eigene Systeme werden lokal gespeichert. Bestehende SSH-Aliase k&#246;nnen ausgeblendet werden, ohne die SSH-Datei zu ver&#228;ndern." TextWrapping="Wrap" Foreground="#475569" Margin="0,0,0,8"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom">
+      <WrapPanel Margin="0,10,0,8">
+        <Button x:Name="add" Content="+ System" Padding="12,6" Margin="0,0,8,5"/>
+        <Button x:Name="edit" Content="Bearbeiten" Padding="12,6" Margin="0,0,8,5"/>
+        <Button x:Name="remove" Content="Entfernen / ausblenden" Padding="12,6" Margin="0,0,8,5"/>
+        <Button x:Name="restore" Content="Einblenden" Padding="12,6" Margin="0,0,8,5"/>
+      </WrapPanel>
+      <Separator Margin="0,4,0,12"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="save" Content="Speichern und neu laden" Padding="16,7" Margin="0,0,8,0" IsDefault="True"/>
+        <Button Content="Abbrechen" Padding="16,7" IsCancel="True"/>
+      </StackPanel>
+    </StackPanel>
+    <DataGrid x:Name="systems" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Name" Binding="{Binding name}" Width="2*"/>
+        <DataGridTextColumn Header="SSH-Alias" Binding="{Binding alias}" Width="*"/>
+        <DataGridTextColumn Header="Quelle" Binding="{Binding source}" Width="*"/>
+        <DataGridTextColumn Header="Status" Binding="{Binding status}" Width="*"/>
+        <DataGridCheckBoxColumn Header="APT" Binding="{Binding apt}" Width="55"/>
+      </DataGrid.Columns>
+    </DataGrid>
+  </DockPanel>
+</Window>
+'@)
+    $dialog.Owner = $window
+    $dialog.MaxHeight = [Windows.SystemParameters]::WorkArea.Height - 30
+    $ui = @{}
+    foreach ($id in @('appTitle','appSubtitle','systems','add','edit','remove','restore','save')) { $ui[$id] = $dialog.FindName($id) }
+    $ui.appTitle.Text = $config.title
+    if ($config.PSObject.Properties['subtitle']) { $ui.appSubtitle.Text = [string]$config.subtitle }
+    $view = [Collections.ObjectModel.ObservableCollection[object]]::new()
+    $ui.systems.ItemsSource = $view
+    $refresh = {
+        param([string]$SelectAlias)
+        $view.Clear()
+        foreach ($device in $entries) {
+            $managed = $device.PSObject.Properties['connection'] -and $null -ne $device.connection
+            $exists = $managed -or ($sshAliases -contains $device.alias)
+            $hidden = $device.PSObject.Properties['hidden'] -and $device.hidden
+            $row = [pscustomobject]@{
+                name = $device.name; alias = $device.alias; apt = $device.apt
+                source = if ($managed) { 'Launcher' } else { 'SSH-Datei' }
+                status = if ($hidden) { 'Ausgeblendet' } elseif (-not $exists) { 'Alias fehlt' } else { 'Sichtbar' }
+                device = $device
+            }
+            $view.Add($row)
+            if ($device.alias -ieq $SelectAlias) { $ui.systems.SelectedItem = $row }
+        }
+        if ($view.Count -gt 0 -and $null -eq $ui.systems.SelectedItem) { $ui.systems.SelectedIndex = 0 }
+    }.GetNewClosure()
+    & $refresh ''
+    $editDevice = ${function:Show-DeviceEditor}
+    $ui.add.Add_Click({
+        try {
+            $reserved = @($entries | ForEach-Object { $_.alias })
+            $newDevice = & $editDevice -Owner $dialog -Device $null -ReservedAliases $reserved
+            if ($null -ne $newDevice) {
+                $entries.Add($newDevice)
+                & $refresh $newDevice.alias
+            }
+        } catch { [void][Windows.MessageBox]::Show($dialog, $_.Exception.Message, 'Systeme', 'OK', 'Error') }
+    }.GetNewClosure())
+    $editSelected = {
+        try {
+            $selected = $ui.systems.SelectedItem
+            if ($null -eq $selected) { return }
+            $device = & $editDevice -Owner $dialog -Device $selected.device -ReservedAliases @()
+            if ($null -ne $device) {
+                $index = $entries.IndexOf($selected.device)
+                $entries[$index] = $device
+                & $refresh $device.alias
+            }
+        } catch { [void][Windows.MessageBox]::Show($dialog, $_.Exception.Message, 'Systeme', 'OK', 'Error') }
+    }.GetNewClosure()
+    $ui.edit.Add_Click($editSelected)
+    $ui.systems.Add_MouseDoubleClick($editSelected)
+    $ui.remove.Add_Click({
+        $selected = $ui.systems.SelectedItem
+        if ($null -eq $selected) { return }
+        $device = $selected.device
+        if ($sshAliases -notcontains $device.alias) {
+            if ([Windows.MessageBox]::Show($dialog, 'Dieses lokale System mit seinen Aktionen entfernen?', 'System entfernen', 'YesNo', 'Question') -eq 'Yes') {
+                [void]$entries.Remove($device)
+            }
+        } else {
+            $device | Add-Member -NotePropertyName hidden -NotePropertyValue $true -Force
+        }
+        & $refresh $device.alias
+    }.GetNewClosure())
+    $ui.restore.Add_Click({
+        $selected = $ui.systems.SelectedItem
+        if ($null -eq $selected) { return }
+        $selected.device | Add-Member -NotePropertyName hidden -NotePropertyValue $false -Force
+        & $refresh $selected.alias
+    }.GetNewClosure())
+    $saveConfig = ${function:Save-ManagerConfig}
+    $path = $script:ConfigPath
+    $ui.save.Add_Click({
+        try {
+            $config.title = $ui.appTitle.Text.Trim()
+            $config | Add-Member -NotePropertyName subtitle -NotePropertyValue $ui.appSubtitle.Text -Force
+            $config.devices = @($entries | ForEach-Object { $_ })
+            & $saveConfig -Path $path -Original $original -Config $config
+            $dialog.DialogResult = $true
+        } catch { [void][Windows.MessageBox]::Show($dialog, $_.Exception.Message, 'Konfiguration', 'OK', 'Error') }
+    }.GetNewClosure())
+    if ($dialog.ShowDialog() -eq $true) { Restart-Launcher }
+}
+
 function Start-LauncherUpdate {
     if (-not $env:HOMELAB_LAUNCHER_EXE) {
         [void][Windows.MessageBox]::Show('Updates require the built executable.', 'Homelab Launcher')
@@ -449,7 +768,8 @@ $toolbar = [Windows.Controls.WrapPanel]::new()
 $toolbar.Margin = '30,0,24,8'
 [Windows.Controls.DockPanel]::SetDock($toolbar, 'Top')
 [void]$root.Children.Add($toolbar)
-[void]$toolbar.Children.Add((New-ActionButton -Caption 'Konfiguration' -AccentColor '#202A33' -Action { Edit-LauncherConfig }))
+[void]$toolbar.Children.Add((New-ActionButton -Caption 'Systeme verwalten' -AccentColor '#243A50' -Action { Show-SystemManager }))
+[void]$toolbar.Children.Add((New-ActionButton -Caption 'JSON bearbeiten' -AccentColor '#202A33' -Action { Edit-LauncherConfig }))
 [void]$toolbar.Children.Add((New-ActionButton -Caption 'SSH-Konfiguration' -AccentColor '#202A33' -Action {
     try {
         if (-not (Test-Path -LiteralPath $sshConfig -PathType Leaf)) {
@@ -493,7 +813,7 @@ $scroll.Content = $devicesPanel
 
 if ($visibleDevices.Count -eq 0) {
     $emptyMessage = [Windows.Controls.TextBlock]::new()
-    $emptyMessage.Text = 'Keine SSH-Aliase gefunden. Oeffne die SSH-Konfiguration, ergaenze deine Hosts und lade den Launcher neu.'
+    $emptyMessage.Text = 'Keine sichtbaren Systeme. Oeffne die Systemverwaltung, um Systeme hinzuzufuegen oder einzublenden.'
     $emptyMessage.Foreground = $script:MutedBrush
     $emptyMessage.Margin = '6,12,6,12'
     $emptyMessage.TextWrapping = 'Wrap'
