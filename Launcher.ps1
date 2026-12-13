@@ -387,7 +387,7 @@ function Show-DeviceEditor {
         </GroupBox>
         <TextBlock Text="Eigene Aktionen" FontSize="16" FontWeight="SemiBold" Margin="0,18,0,5"/>
         <TextBlock Text="Beschriftung und SSH-Befehl direkt in der Tabelle bearbeiten." TextWrapping="Wrap" Foreground="#475569" Margin="0,0,0,8"/>
-        <DataGrid x:Name="actions" Height="145" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column">
+        <DataGrid x:Name="actions" Height="145" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Beschriftung" Binding="{Binding label, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
             <DataGridTextColumn Header="Remote-Befehl" Binding="{Binding command, UpdateSourceTrigger=PropertyChanged}" Width="3*"/>
@@ -430,14 +430,15 @@ function Show-DeviceEditor {
     $rows = [Data.DataTable]::new()
     [void]$rows.Columns.Add('label', [string])
     [void]$rows.Columns.Add('command', [string])
-    [void]$rows.Columns.Add('original', [object])
-    foreach ($action in @($draft.actions)) {
-        [void]$rows.Rows.Add(@([string]$action.label, [string]$action.command, $action))
+    [void]$rows.Columns.Add('original', [int])
+    for ($i = 0; $i -lt $draft.actions.Count; $i++) {
+        $action = $draft.actions[$i]
+        [void]$rows.Rows.Add(@([string]$action.label, [string]$action.command, $i))
     }
     $ui.actions.ItemsSource = $rows.DefaultView
     $ui.addAction.Add_Click({
         [void]$ui.actions.CommitEdit()
-        [void]$rows.Rows.Add(@('', '', [DBNull]::Value))
+        [void]$rows.Rows.Add(@('', '', -1))
         $item = $rows.DefaultView[$rows.DefaultView.Count - 1]
         $ui.actions.SelectedItem = $item
         $ui.actions.ScrollIntoView($item)
@@ -484,7 +485,7 @@ function Show-DeviceEditor {
             $draft | Add-Member -NotePropertyName hidden -NotePropertyValue (-not [bool]$ui.visible.IsChecked) -Force
             $draft.actions = @(
                 foreach ($row in $rows.Rows) {
-                    $action = if ($row.IsNull('original')) { [pscustomobject]@{ label = ''; command = '' } } else { $row['original'] }
+                    $action = if ([int]$row['original'] -lt 0) { [pscustomobject]@{ label = ''; command = '' } } else { $draft.actions[[int]$row['original']] }
                     $action.label = [string]$row['label']
                     $action.command = [string]$row['command']
                     $action
@@ -543,7 +544,7 @@ function Show-SystemManager {
         <Button Content="Abbrechen" Padding="16,7" IsCancel="True"/>
       </StackPanel>
     </StackPanel>
-    <DataGrid x:Name="systems" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column">
+    <DataGrid x:Name="systems" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserSortColumns="False" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Name" Binding="{Binding name}" Width="2*"/>
         <DataGridTextColumn Header="SSH-Alias" Binding="{Binding alias}" Width="*"/>
@@ -564,7 +565,6 @@ function Show-SystemManager {
     $view = [Data.DataTable]::new()
     foreach ($column in @('name','alias','source','status')) { [void]$view.Columns.Add($column, [string]) }
     [void]$view.Columns.Add('apt', [bool])
-    [void]$view.Columns.Add('device', [object])
     $ui.systems.ItemsSource = $view.DefaultView
     $refresh = {
         param([string]$SelectAlias)
@@ -575,12 +575,19 @@ function Show-SystemManager {
             $hidden = $device.PSObject.Properties['hidden'] -and $device.hidden
             $source = if ($managed) { 'Launcher' } else { 'SSH-Datei' }
             $status = if ($hidden) { 'Ausgeblendet' } elseif (-not $exists) { 'Alias fehlt' } else { 'Sichtbar' }
-            [void]$view.Rows.Add(@([string]$device.name, [string]$device.alias, $source, $status, [bool]$device.apt, $device))
+            [void]$view.Rows.Add(@([string]$device.name, [string]$device.alias, $source, $status, [bool]$device.apt))
             if ($device.alias -ieq $SelectAlias) { $ui.systems.SelectedIndex = $view.DefaultView.Count - 1 }
         }
         if ($view.DefaultView.Count -gt 0 -and $null -eq $ui.systems.SelectedItem) { $ui.systems.SelectedIndex = 0 }
     }.GetNewClosure()
     & $refresh ''
+    $findEntryIndex = {
+        param([string]$Alias)
+        for ($i = 0; $i -lt $entries.Count; $i++) {
+            if ($entries[$i].alias -ieq $Alias) { return $i }
+        }
+        return -1
+    }.GetNewClosure()
     $editDevice = ${function:Show-DeviceEditor}
     $ui.add.Add_Click({
         try {
@@ -596,9 +603,10 @@ function Show-SystemManager {
         try {
             $selected = $ui.systems.SelectedItem
             if ($null -eq $selected) { return }
-            $device = & $editDevice -Owner $dialog -Device ($selected.Row['device']) -ReservedAliases @()
+            $index = & $findEntryIndex ([string]$selected.Row['alias'])
+            if ($index -lt 0) { return }
+            $device = & $editDevice -Owner $dialog -Device $entries[$index] -ReservedAliases @()
             if ($null -ne $device) {
-                $index = $entries.IndexOf($selected.Row['device'])
                 $entries[$index] = $device
                 & $refresh $device.alias
             }
@@ -609,10 +617,12 @@ function Show-SystemManager {
     $ui.remove.Add_Click({
         $selected = $ui.systems.SelectedItem
         if ($null -eq $selected) { return }
-        $device = $selected.Row['device']
+        $index = & $findEntryIndex ([string]$selected.Row['alias'])
+        if ($index -lt 0) { return }
+        $device = $entries[$index]
         if ($sshAliases -notcontains $device.alias) {
             if ([Windows.MessageBox]::Show($dialog, 'Dieses lokale System mit seinen Aktionen entfernen?', 'System entfernen', 'YesNo', 'Question') -eq 'Yes') {
-                [void]$entries.Remove($device)
+                $entries.RemoveAt($index)
             }
         } else {
             $device | Add-Member -NotePropertyName hidden -NotePropertyValue $true -Force
@@ -622,8 +632,11 @@ function Show-SystemManager {
     $ui.restore.Add_Click({
         $selected = $ui.systems.SelectedItem
         if ($null -eq $selected) { return }
-        $selected.Row['device'] | Add-Member -NotePropertyName hidden -NotePropertyValue $false -Force
-        & $refresh ([string]$selected.Row['alias'])
+        $alias = [string]$selected.Row['alias']
+        $index = & $findEntryIndex $alias
+        if ($index -lt 0) { return }
+        $entries[$index] | Add-Member -NotePropertyName hidden -NotePropertyValue $false -Force
+        & $refresh $alias
     }.GetNewClosure())
     $saveConfig = ${function:Save-ManagerConfig}
     $path = $script:ConfigPath
