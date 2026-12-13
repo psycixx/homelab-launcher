@@ -13,7 +13,7 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Data
 
 $script:ConfigPath = if ($env:HOMELAB_LAUNCHER_CONFIG) {
     $env:HOMELAB_LAUNCHER_CONFIG
@@ -203,7 +203,7 @@ function Start-TerminalTab {
     }
     $sshArguments += $Device.alias
     if (-not [string]::IsNullOrWhiteSpace($RemoteCommand)) { $sshArguments += $RemoteCommand }
-    # Leave the simple flags unquoted for readability; everything else is a literal.
+    # Quote all arguments as literal PowerShell strings.
     $sshCommand = 'ssh ' + (($sshArguments | ForEach-Object {
         "'" + ([string]$_).Replace("'", "''") + "'"
     }) -join ' ')
@@ -426,19 +426,25 @@ function Show-DeviceEditor {
         $ui.connectionNote.Text = 'Dieser Alias wird aus deiner bestehenden SSH-Konfiguration gelesen. Verbindungsdaten bleiben dort unveraendert.'
         $ui.connectionFields.Visibility = 'Collapsed'
     }
-    $rows = [Collections.ObjectModel.ObservableCollection[object]]::new()
-    foreach ($action in @($draft.actions)) { $rows.Add($action) }
-    $ui.actions.ItemsSource = $rows
+    # DataTable gives WPF real, writable property descriptors for the grid columns.
+    $rows = [Data.DataTable]::new()
+    [void]$rows.Columns.Add('label', [string])
+    [void]$rows.Columns.Add('command', [string])
+    [void]$rows.Columns.Add('original', [object])
+    foreach ($action in @($draft.actions)) {
+        [void]$rows.Rows.Add(@([string]$action.label, [string]$action.command, $action))
+    }
+    $ui.actions.ItemsSource = $rows.DefaultView
     $ui.addAction.Add_Click({
         [void]$ui.actions.CommitEdit()
-        $row = [pscustomobject]@{ label = ''; command = '' }
-        $rows.Add($row)
-        $ui.actions.SelectedItem = $row
-        $ui.actions.ScrollIntoView($row)
+        [void]$rows.Rows.Add(@('', '', [DBNull]::Value))
+        $item = $rows.DefaultView[$rows.DefaultView.Count - 1]
+        $ui.actions.SelectedItem = $item
+        $ui.actions.ScrollIntoView($item)
     }.GetNewClosure())
     $ui.removeAction.Add_Click({
         [void]$ui.actions.CancelEdit()
-        if ($null -ne $ui.actions.SelectedItem) { [void]$rows.Remove($ui.actions.SelectedItem) }
+        if ($null -ne $ui.actions.SelectedItem) { $rows.Rows.Remove($ui.actions.SelectedItem.Row) }
     }.GetNewClosure())
     $ui.browseKey.Add_Click({
         $picker = [Microsoft.Win32.OpenFileDialog]::new()
@@ -476,7 +482,14 @@ function Show-DeviceEditor {
             $draft.color = $ui.color.Text.Trim()
             $draft.apt = [bool]$ui.apt.IsChecked
             $draft | Add-Member -NotePropertyName hidden -NotePropertyValue (-not [bool]$ui.visible.IsChecked) -Force
-            $draft.actions = @($rows | ForEach-Object { $_ })
+            $draft.actions = @(
+                foreach ($row in $rows.Rows) {
+                    $action = if ($row.IsNull('original')) { [pscustomobject]@{ label = ''; command = '' } } else { $row['original'] }
+                    $action.label = [string]$row['label']
+                    $action.command = [string]$row['command']
+                    $action
+                }
+            )
             if ($managed) {
                 $draft.connection.host = $ui.hostName.Text.Trim()
                 $draft.connection.user = $ui.userName.Text.Trim()
@@ -548,25 +561,24 @@ function Show-SystemManager {
     foreach ($id in @('appTitle','appSubtitle','systems','add','edit','remove','restore','save')) { $ui[$id] = $dialog.FindName($id) }
     $ui.appTitle.Text = $config.title
     if ($config.PSObject.Properties['subtitle']) { $ui.appSubtitle.Text = [string]$config.subtitle }
-    $view = [Collections.ObjectModel.ObservableCollection[object]]::new()
-    $ui.systems.ItemsSource = $view
+    $view = [Data.DataTable]::new()
+    foreach ($column in @('name','alias','source','status')) { [void]$view.Columns.Add($column, [string]) }
+    [void]$view.Columns.Add('apt', [bool])
+    [void]$view.Columns.Add('device', [object])
+    $ui.systems.ItemsSource = $view.DefaultView
     $refresh = {
         param([string]$SelectAlias)
-        $view.Clear()
+        $view.Rows.Clear()
         foreach ($device in $entries) {
             $managed = $device.PSObject.Properties['connection'] -and $null -ne $device.connection
             $exists = $managed -or ($sshAliases -contains $device.alias)
             $hidden = $device.PSObject.Properties['hidden'] -and $device.hidden
-            $row = [pscustomobject]@{
-                name = $device.name; alias = $device.alias; apt = $device.apt
-                source = if ($managed) { 'Launcher' } else { 'SSH-Datei' }
-                status = if ($hidden) { 'Ausgeblendet' } elseif (-not $exists) { 'Alias fehlt' } else { 'Sichtbar' }
-                device = $device
-            }
-            $view.Add($row)
-            if ($device.alias -ieq $SelectAlias) { $ui.systems.SelectedItem = $row }
+            $source = if ($managed) { 'Launcher' } else { 'SSH-Datei' }
+            $status = if ($hidden) { 'Ausgeblendet' } elseif (-not $exists) { 'Alias fehlt' } else { 'Sichtbar' }
+            [void]$view.Rows.Add(@([string]$device.name, [string]$device.alias, $source, $status, [bool]$device.apt, $device))
+            if ($device.alias -ieq $SelectAlias) { $ui.systems.SelectedIndex = $view.DefaultView.Count - 1 }
         }
-        if ($view.Count -gt 0 -and $null -eq $ui.systems.SelectedItem) { $ui.systems.SelectedIndex = 0 }
+        if ($view.DefaultView.Count -gt 0 -and $null -eq $ui.systems.SelectedItem) { $ui.systems.SelectedIndex = 0 }
     }.GetNewClosure()
     & $refresh ''
     $editDevice = ${function:Show-DeviceEditor}
@@ -584,9 +596,9 @@ function Show-SystemManager {
         try {
             $selected = $ui.systems.SelectedItem
             if ($null -eq $selected) { return }
-            $device = & $editDevice -Owner $dialog -Device $selected.device -ReservedAliases @()
+            $device = & $editDevice -Owner $dialog -Device ($selected.Row['device']) -ReservedAliases @()
             if ($null -ne $device) {
-                $index = $entries.IndexOf($selected.device)
+                $index = $entries.IndexOf($selected.Row['device'])
                 $entries[$index] = $device
                 & $refresh $device.alias
             }
@@ -597,7 +609,7 @@ function Show-SystemManager {
     $ui.remove.Add_Click({
         $selected = $ui.systems.SelectedItem
         if ($null -eq $selected) { return }
-        $device = $selected.device
+        $device = $selected.Row['device']
         if ($sshAliases -notcontains $device.alias) {
             if ([Windows.MessageBox]::Show($dialog, 'Dieses lokale System mit seinen Aktionen entfernen?', 'System entfernen', 'YesNo', 'Question') -eq 'Yes') {
                 [void]$entries.Remove($device)
@@ -610,8 +622,8 @@ function Show-SystemManager {
     $ui.restore.Add_Click({
         $selected = $ui.systems.SelectedItem
         if ($null -eq $selected) { return }
-        $selected.device | Add-Member -NotePropertyName hidden -NotePropertyValue $false -Force
-        & $refresh $selected.alias
+        $selected.Row['device'] | Add-Member -NotePropertyName hidden -NotePropertyValue $false -Force
+        & $refresh ([string]$selected.Row['alias'])
     }.GetNewClosure())
     $saveConfig = ${function:Save-ManagerConfig}
     $path = $script:ConfigPath
