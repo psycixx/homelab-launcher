@@ -22,12 +22,17 @@ $script:TextBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#ED
 $script:MutedBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#9BA6AF')
 
 function Get-LauncherConfig {
+    param([string]$Json)
+    if (-not $PSBoundParameters.ContainsKey('Json')) {
     if (-not (Test-Path -LiteralPath $script:ConfigPath -PathType Leaf)) {
         throw "Configuration file not found: $script:ConfigPath"
     }
 
-    $config = Get-Content -LiteralPath $script:ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $config.PSObject.Properties['devices']) {
+    $Json = Get-Content -LiteralPath $script:ConfigPath -Raw -Encoding UTF8
+    }
+    $config = ConvertFrom-Json -InputObject $Json
+    if (-not $config.PSObject.Properties['title'] -or [string]::IsNullOrWhiteSpace($config.title)) { throw 'A title is required.' }
+    if (-not $config.PSObject.Properties['devices'] -or $config.devices -isnot [array]) {
         throw 'devices.json must contain a devices array.'
     }
 
@@ -45,6 +50,8 @@ function Get-LauncherConfig {
         if ($device.alias -notmatch '^[a-zA-Z0-9._-]+$') {
             throw "Invalid SSH alias in devices.json: $($device.alias)"
         }
+        if (-not $device.PSObject.Properties['color']) { $device | Add-Member -NotePropertyName color -NotePropertyValue '#65A8FF' }
+        if (-not $device.color) { $device.color = '#65A8FF' }
         if ($device.color -and $device.color -notmatch '^#[0-9a-fA-F]{6}$') {
             throw "Invalid tab color for $($device.name). Use #RRGGBB."
         }
@@ -174,6 +181,110 @@ function New-ActionButton {
     return $button
 }
 
+
+function Restart-Launcher {
+    if ($env:HOMELAB_LAUNCHER_EXE) {
+        Start-Process -FilePath $env:HOMELAB_LAUNCHER_EXE
+    } else {
+        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoProfile -File "' + $PSCommandPath + '"')
+    }
+    $window.Close()
+}
+
+function Edit-LauncherConfig {
+    $dialog = [Windows.Window]::new()
+    $dialog.Title = 'Launcher-Konfiguration'
+    $dialog.Width = 800
+    $dialog.Height = 650
+    $dialog.Owner = $window
+    $dialog.WindowStartupLocation = 'CenterOwner'
+    $dialog.Background = $script:DarkBrush
+    $dialog.Foreground = $script:TextBrush
+    $panel = [Windows.Controls.DockPanel]::new()
+    $panel.Margin = '16'
+    $dialog.Content = $panel
+    $buttons = [Windows.Controls.WrapPanel]::new()
+    [Windows.Controls.DockPanel]::SetDock($buttons, 'Bottom')
+    [void]$panel.Children.Add($buttons)
+    $editor = [Windows.Controls.TextBox]::new()
+    $editor.AcceptsReturn = $true
+    $editor.AcceptsTab = $true
+    $editor.FontFamily = 'Consolas'
+    $editor.FontSize = 14
+    $editor.Background = $script:PanelBrush
+    $editor.Foreground = $script:TextBrush
+    $editor.VerticalScrollBarVisibility = 'Auto'
+    $editor.HorizontalScrollBarVisibility = 'Auto'
+    $editor.Text = Get-Content -LiteralPath $script:ConfigPath -Raw -Encoding UTF8
+    $original = $editor.Text
+    [void]$panel.Children.Add($editor)
+    $save = {
+        $temp = $null
+        try {
+            [void](Get-LauncherConfig -Json $editor.Text)
+            if ((Get-Content -LiteralPath $script:ConfigPath -Raw -Encoding UTF8) -cne $original) {
+                throw 'Configuration changed outside the editor. Reopen it before saving.'
+            }
+            $temp = $script:ConfigPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+            [IO.File]::WriteAllText($temp, $editor.Text, [Text.UTF8Encoding]::new($false))
+            [IO.File]::Replace($temp, $script:ConfigPath, ($script:ConfigPath + '.bak'))
+            $dialog.DialogResult = $true
+        } catch {
+            [void][Windows.MessageBox]::Show($dialog, $_.Exception.Message, 'Configuration', 'OK', 'Error')
+        } finally {
+            if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+        }
+    }.GetNewClosure()
+    [void]$buttons.Children.Add((New-ActionButton -Caption 'Speichern & neu laden' -AccentColor '#243A50' -Action $save))
+    [void]$buttons.Children.Add((New-ActionButton -Caption 'Abbrechen' -AccentColor '#202A33' -Action ({ $dialog.Close() }.GetNewClosure())))
+    if ($dialog.ShowDialog() -eq $true) { Restart-Launcher }
+}
+
+function Start-LauncherUpdate {
+    if (-not $env:HOMELAB_LAUNCHER_EXE) {
+        [void][Windows.MessageBox]::Show('Updates require the built executable.', 'Homelab Launcher')
+        return
+    }
+    $stage = $null
+    try {
+        $target = [IO.Path]::GetFullPath($env:HOMELAB_LAUNCHER_EXE)
+        $stage = Join-Path ([IO.Path]::GetDirectoryName($target)) ('.update-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($stage)
+        $resource = [Reflection.Assembly]::GetEntryAssembly().GetManifestResourceStream('Updater.ps1')
+        if (-not $resource) { throw 'Updater resource not found.' }
+        $reader = [IO.StreamReader]::new($resource)
+        try { $source = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        $info = [Diagnostics.ProcessStartInfo]::new()
+        $info.FileName = Join-Path $PSHOME 'powershell.exe'
+        $info.Arguments = '-NoProfile -NonInteractive -STA -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($source))
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.EnvironmentVariables['HOMELAB_UPDATE_TARGET'] = $target
+        $info.EnvironmentVariables['HOMELAB_UPDATE_STAGE'] = $stage
+        $info.EnvironmentVariables['HOMELAB_UPDATE_PID'] = [string]$PID
+        $info.EnvironmentVariables['HOMELAB_UPDATE_START'] = [string]([Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks)
+        $process = [Diagnostics.Process]::Start($info)
+        $updateButton.IsEnabled = $false
+        $timer = [Windows.Threading.DispatcherTimer]::new()
+        $timer.Interval = [TimeSpan]::FromMilliseconds(300)
+        $timer.Add_Tick({
+            if (Test-Path -LiteralPath (Join-Path $stage 'ready')) {
+                $timer.Stop()
+                $process.Dispose()
+                $window.Close()
+            } elseif ($process.HasExited) {
+                $timer.Stop()
+                $process.Dispose()
+                $updateButton.IsEnabled = $true
+            }
+        }.GetNewClosure())
+        $timer.Start()
+    } catch {
+        if ($stage -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+        [void][Windows.MessageBox]::Show($_.Exception.Message, 'Homelab Launcher', 'OK', 'Error')
+    }
+}
+
 try {
     $config = Get-LauncherConfig
     $sshConfig = Join-Path $env:USERPROFILE '.ssh\config'
@@ -262,6 +373,26 @@ $subtitle.Text = 'SSH-Zugriff und Wartung für deine Systeme'
 $subtitle.Margin = '0,4,0,0'
 $subtitle.Foreground = $script:MutedBrush
 [void]$header.Children.Add($subtitle)
+
+
+$toolbar = [Windows.Controls.WrapPanel]::new()
+$toolbar.Margin = '30,0,24,8'
+[Windows.Controls.DockPanel]::SetDock($toolbar, 'Top')
+[void]$root.Children.Add($toolbar)
+[void]$toolbar.Children.Add((New-ActionButton -Caption 'Konfiguration' -AccentColor '#202A33' -Action { Edit-LauncherConfig }))
+[void]$toolbar.Children.Add((New-ActionButton -Caption 'SSH-Konfiguration' -AccentColor '#202A33' -Action {
+    Start-Process -FilePath notepad.exe -ArgumentList (Quote-Argument $sshConfig)
+}))
+[void]$toolbar.Children.Add((New-ActionButton -Caption 'Neu laden' -AccentColor '#202A33' -Action { Restart-Launcher }))
+$updateButton = New-ActionButton -Caption 'Auf Updates pruefen' -AccentColor '#243A50' -Action { Start-LauncherUpdate }
+[void]$toolbar.Children.Add($updateButton)
+if ($env:HOMELAB_LAUNCHER_EXE) {
+    $versionText = [Windows.Controls.TextBlock]::new()
+    $versionText.Text = 'v' + [Reflection.AssemblyName]::GetAssemblyName($env:HOMELAB_LAUNCHER_EXE).Version.ToString(3)
+    $versionText.Foreground = $script:MutedBrush
+    $versionText.Margin = '8,8,0,0'
+    [void]$toolbar.Children.Add($versionText)
+}
 
 $sectionHeading = [Windows.Controls.TextBlock]::new()
 $sectionHeading.Text = 'SYSTEME & ZUGRIFFE'
