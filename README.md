@@ -2,24 +2,46 @@
 
 Homelab Launcher displays SSH hosts as tiles and opens connections in Windows Terminal. Discover existing SSH aliases or manage additional connections directly in the launcher.
 
+## Quick start (Windows)
+
+**[Download the Windows installer](https://github.com/psycixx/homelab-launcher/releases/latest/download/HomelabLauncher-Setup.exe)**
+
+1. Download and run **HomelabLauncher-Setup.exe** from the official GitHub release.
+2. Follow the setup wizard (English or German). No administrator privileges are required for the launcher itself.
+3. Launch Homelab Launcher from the Start menu or the optional desktop shortcut.
+4. Existing SSH aliases appear automatically. To add your first system, open **Systeme verwalten → + System**, enter an alias, hostname or IP address, SSH username and port, then save and reload. Select **SSH verbinden** to connect.
+
+**Deutsch:** Setup herunterladen, ausführen, Launcher starten. Unter **Systeme verwalten → + System** deine Verbindung anlegen und speichern. Vorhandene SSH-Aliase werden automatisch übernommen. Die Anwendungsoberfläche ist derzeit deutsch.
+
+The installer and application are **not Authenticode-signed**. Windows may show an unknown-publisher or SmartScreen warning. Only download releases from this repository, and do not disable Windows security protections or bypass organization policies. Release assets include SHA-256 digests and a SHA256SUMS.txt file for checking download integrity; these hashes are not a publisher signature.
+
 ## Requirements
 
-- Windows Terminal
-- Windows PowerShell 5.1
-- Windows OpenSSH client (check with `ssh -V`)
-- Working SSH access to each host
+- Windows 11 or a compatible Windows 10 installation with Windows Terminal.
+- Windows PowerShell 5.1 and .NET Framework (normally provided with Windows).
+- Windows Terminal ([Microsoft installation guide](https://learn.microsoft.com/windows/terminal/install)).
+- OpenSSH **Client**, not Server ([Microsoft instructions](https://learn.microsoft.com/windows-server/administration/openssh/openssh_install_firstuse)).
+- Working SSH access to the remote systems.
+
+If OpenSSH Client is missing, search for **Optional features** in Windows Settings and install it. Installing this Windows component may require administrator privileges. If Windows Terminal is missing, install it from the Microsoft Store. The launcher reports missing components when you try to connect. The setup does not install additional services, change security settings or automatically install dependencies.
 
 The launcher does not store passwords or private keys.
 
 ## Installation and updates
 
-Download the latest setup ZIP from the [Releases](../../releases), extract all files, and run `Install.cmd`. The launcher will appear in the Windows Start menu and can be pinned to the taskbar.
+The recommended setup installs for the current Windows user into `%LOCALAPPDATA%\Programs\Homelab Launcher`, using the same location as previous versions. The existing settings in `%LOCALAPPDATA%\HomelabLauncher\devices.json` are retained.
 
-Alternatively, run `HomelabLauncher.exe` directly without installing it.
+**Portable alternative:** download the versioned HomelabLauncher-vX.Y.Z.zip from [Releases](../../releases), extract it to a writable folder and run HomelabLauncher.exe. The portable executable still uses the same local configuration directory; it does not put personal settings next to the executable.
 
-To update an installation, close the launcher, extract the new ZIP, and run `Install.cmd` again. The application is installed in `%LOCALAPPDATA%\Programs\Homelab Launcher`. Your settings are preserved.
+To manually update an installation, close the launcher and run the latest Setup.exe. The installer will update the existing application; there is no need to uninstall or recreate your devices first.
 
 For releases with built-in updates, use **Auf Updates prüfen**. The launcher checks the public GitHub release API directly over HTTPS. No GitHub account, CLI or token is required. The updater checks stable releases, asks before installing, validates the GitHub SHA-256 digest and executable version, replaces only the executable, and restarts the launcher. The previous executable is retained beside the current one as a `.bak` file; to roll back, close the launcher and copy that backup over the executable. Settings and open SSH sessions are not modified. The first upgrade from a release without this feature still requires manual installation. If Windows briefly denies restarting the updated executable, the updater retries for a limited time. If restarting fails, it attempts to restore the previous executable and reports the failed phase and native Windows error code. Do not disable Windows security protections to force an update.
+
+## Uninstall
+
+Open Windows **Settings → Apps → Installed apps**, find **Homelab Launcher**, and choose **Uninstall**. This removes the installed application, its shortcuts and updater-created executable backups. Personal settings and SSH files are deliberately preserved. For portable use, close the launcher and delete its extracted application folder.
+
+If you also want to remove the launcher configuration, back up and delete `%LOCALAPPDATA%\HomelabLauncher` yourself. Do not delete your SSH directory; other SSH tools may rely on it.
 
 ## SSH configuration
 
@@ -108,7 +130,7 @@ New installations ship with an empty list of device customizations. Existing con
 
 ## Build from source
 
-Run `Build.ps1` with Windows PowerShell 5.1. The resulting executable is located at `dist\HomelabLauncher.exe` and contains the launcher and initial device settings.
+Run `Build.ps1` with Windows PowerShell 5.1. The executable is written to `dist\HomelabLauncher.exe`. To build the optional installer, install Inno Setup 6 and run `Build-Setup.ps1` after building the launcher. GitHub Actions builds and tests both the portable application and the installer before publishing releases. End users do not need Inno Setup.
 
 ## Privacy and license
 

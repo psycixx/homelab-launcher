@@ -187,7 +187,12 @@ function Start-TerminalTab {
 
     $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
     if (-not $wt) {
-        [Windows.MessageBox]::Show('Windows Terminal (wt.exe) was not found. Install it and try again.', 'Homelab Launcher', 'OK', 'Error') | Out-Null
+        [Windows.MessageBox]::Show('Windows Terminal (wt.exe) was not found. Install Windows Terminal from the Microsoft Store and restart the launcher.', 'Homelab Launcher', 'OK', 'Error') | Out-Null
+        return
+    }
+
+    if (-not (Get-Command ssh.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+        [void][Windows.MessageBox]::Show('OpenSSH Client (ssh.exe) was not found. Open Windows Settings > Optional features and install OpenSSH Client (not Server). Then restart the launcher.', 'Homelab Launcher', 'OK', 'Error')
         return
     }
 

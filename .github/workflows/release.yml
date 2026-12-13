@@ -32,7 +32,7 @@ jobs:
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v' + (Get-Content VERSION -Raw).Trim() }
           if ($tag -notmatch '^v\d+\.\d+(?:\.\d+)?$') { throw 'Invalid stable release tag.' }
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_TAG=$tag" -Encoding UTF8
-          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Install.ps1')) {
+          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Build-Setup.ps1','Install.ps1')) {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
             if ($errors.Count) { throw (($errors | ForEach-Object { $_.Message }) -join '; ') }
@@ -50,13 +50,24 @@ jobs:
           try { $defaults = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
           if ($defaults.devices -isnot [array] -or $defaults.devices.Count -ne 0) { throw 'Unsafe embedded defaults.' }
 
+      - name: Build and test Windows installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\Build-Setup.ps1
+          .\tests\Installer.Tests.ps1
+
       - name: Create release archive
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force package | Out-Null
-          Copy-Item dist\HomelabLauncher.exe,Install.cmd,Install.ps1,README.md,LICENSE package\
+          Copy-Item dist\HomelabLauncher.exe,README.md,LICENSE package\
           Compress-Archive -Path package\* -DestinationPath "HomelabLauncher-$env:RELEASE_TAG.zip"
+          Copy-Item dist\HomelabLauncher-Setup.exe .
+          $files = @('HomelabLauncher-Setup.exe', "HomelabLauncher-$env:RELEASE_TAG.zip")
+          $files | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant(), $_ } |
+            Set-Content -LiteralPath SHA256SUMS.txt -Encoding ASCII
 
       - name: Publish GitHub release
         shell: powershell
@@ -65,7 +76,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
-          $argsList = @('release','create',$tag,"HomelabLauncher-$tag.zip",'--title',"Homelab Launcher $tag",'--generate-notes','--latest')
+          $argsList = @('release','create',$tag,"HomelabLauncher-$tag.zip",'HomelabLauncher-Setup.exe','SHA256SUMS.txt','--title',"Homelab Launcher $tag",'--generate-notes','--latest')
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $argsList += '--verify-tag' }
           else { $argsList += @('--target',$env:GITHUB_SHA) }
           & gh @argsList

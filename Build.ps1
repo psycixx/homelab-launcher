@@ -17,6 +17,12 @@ $output = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $versionFile = Join-Path $output 'AssemblyVersion.cs'
 Set-Content -LiteralPath $versionFile -Encoding ASCII -Value ('[assembly: System.Reflection.AssemblyVersion("' + $Version + '")]' + [Environment]::NewLine + '[assembly: System.Reflection.AssemblyFileVersion("' + $Version + '")]')
+Add-Content -LiteralPath $versionFile -Encoding ASCII -Value @(
+    '[assembly: System.Reflection.AssemblyTitle("Homelab Launcher")]',
+    '[assembly: System.Reflection.AssemblyProduct("Homelab Launcher")]',
+    '[assembly: System.Reflection.AssemblyCompany("psycixx")]',
+    '[assembly: System.Reflection.AssemblyDescription("Local SSH system and maintenance dashboard")]'
+)
 $automation = [System.Management.Automation.PSObject].Assembly.Location
 & $compiler /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll "/reference:$automation" "/win32icon:$PSScriptRoot\assets\launcher.ico" "/resource:$PSScriptRoot\Launcher.ps1,Launcher.ps1" "/resource:$PSScriptRoot\devices.json,devices.json" "/resource:$PSScriptRoot\Updater.ps1,Updater.ps1" "/out:$output\HomelabLauncher.exe" "$PSScriptRoot\Standalone.cs" "$versionFile"
 if ($LASTEXITCODE -ne 0) { throw 'EXE build failed.' }

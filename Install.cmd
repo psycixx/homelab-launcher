@@ -1,11 +1,12 @@
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Install.ps1"
-if errorlevel 1 (
-  echo.
-  echo Installation failed. See the message above.
-  pause
-  exit /b 1
+if exist "%~dp0HomelabLauncher-Setup.exe" (
+  start "" "%~dp0HomelabLauncher-Setup.exe"
+  exit /b 0
 )
-echo.
-echo Installation complete. Find Homelab Launcher in the Start menu.
+if exist "%~dp0dist\HomelabLauncher-Setup.exe" (
+  start "" "%~dp0dist\HomelabLauncher-Setup.exe"
+  exit /b 0
+)
+echo Download HomelabLauncher-Setup.exe from the GitHub Releases page or build it with Build-Setup.ps1.
 pause
+exit /b 1
