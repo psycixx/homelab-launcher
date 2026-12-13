@@ -9,6 +9,11 @@
 secrets.json
 devices.local.json
 dist/
-downloads/HomelabLauncher-Setup/HomelabLauncher.exe
-downloads/HomelabLauncher-Setup/Install.cmd
-downloads/HomelabLauncher-Setup/Install.ps1
+downloads/
+*.bak
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*

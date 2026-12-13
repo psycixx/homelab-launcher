@@ -19,6 +19,8 @@ Alternatively, run `HomelabLauncher.exe` directly without installing it.
 
 To update an installation, close the launcher, extract the new ZIP, and run `Install.cmd` again. The application is installed in `%LOCALAPPDATA%\Programs\Homelab Launcher`. Your settings are preserved.
 
+For releases with built-in updates, use **Auf Updates prüfen**. The launcher checks the public GitHub release API directly over HTTPS. No GitHub account, CLI or token is required. The updater checks stable releases, asks before installing, validates the GitHub SHA-256 digest and executable version, replaces only the executable, and restarts the launcher. The previous executable is retained beside the current one as a `.bak` file; to roll back, close the launcher and copy that backup over the executable. Settings and open SSH sessions are not modified. The first upgrade from a release without this feature still requires manual installation.
+
 ## SSH configuration
 
 The SSH configuration file is named `config`, without a file extension, and is located at `%USERPROFILE%\.ssh\config`. If it already exists, keep it and add your hosts. Otherwise, run:
@@ -40,11 +42,11 @@ Host my-server
 
 Replace the address and username with your actual connection details. The name following `Host` is the alias displayed in the launcher. Uncomment and configure the port or key file only if required. Save the file and test the connection with `ssh my-server`.
 
-The launcher reads the configuration on every startup: added aliases appear and removed aliases disappear. It supports multiple names on a single `Host` line and included configuration files. Patterns such as `Host *` and exclusions such as `!server` do not create tiles. Conditional includes inside `Host` or `Match` blocks may produce a displayed list that differs from the effective SSH rules; SSH itself determines the connection behavior. The launcher never modifies the SSH configuration.
+The launcher reads the configuration on every startup: added aliases appear and removed aliases disappear. It supports multiple names on a single `Host` line and included configuration files. Patterns such as `Host *` and exclusions such as `!server` do not create tiles. Conditional includes inside `Host` or `Match` blocks may produce a displayed list that differs from the effective SSH rules; SSH itself determines the connection behavior. The launcher does not modify existing SSH configuration. The SSH configuration shortcut can create an empty file on request if none exists.
 
 ## Customize hosts and actions
 
-On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with default settings. It contains display names and actions, not connection details. To edit it, run:
+On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with default settings. It contains display names and actions, not connection details. The shipped defaults contain no host entries. Your local configuration is never uploaded. Use **Konfiguration** to edit the JSON in the launcher with validation and a backup (`devices.json.bak`). **SSH-Konfiguration** opens the SSH file in Notepad; save it and use **Neu laden** to refresh. Alternatively, edit the JSON manually:
 
 ```powershell
 notepad "$env:LOCALAPPDATA\HomelabLauncher\devices.json"
@@ -84,7 +86,7 @@ Example with two hosts:
 
 Save valid JSON and restart the launcher. New SSH aliases without a JSON entry initially display only the SSH button. Add an entry to customize their names, colors, or options. Removing only the JSON entry restores the default tile; remove the SSH alias to remove the tile entirely.
 
-The bundled defaults enable APT for `vps`, `debian`, `pizero2`, and `orangepi`, and include additional actions for the Pi-hole version, Home Assistant Core logs, and OpenWrt logs.
+New installations ship with an empty list of device customizations. Existing concrete SSH aliases appear automatically. Enable APT and configure additional actions locally as needed.
 
 **APT update** runs `sudo apt update && apt list --upgradable` and then opens an interactive shell on the remote host. The terminal prompts for the sudo password if required. Other actions display their output in the terminal and leave the local terminal tab open afterward. Only configure commands whose effects you understand, and never include passwords or private keys in actions.
 
@@ -98,3 +100,9 @@ The bundled defaults enable APT for `vps`, `debian`, `pizero2`, and `orangepi`, 
 ## Build from source
 
 Run `Build.ps1` with Windows PowerShell 5.1. The resulting executable is located at `dist\HomelabLauncher.exe` and contains the launcher and initial device settings.
+
+## Privacy and license
+
+Device customizations and SSH configuration are local to the current Windows user. The launcher does not send them to GitHub. Checking for updates makes an anonymous HTTPS request to GitHub, which receives normal connection metadata (such as your IP address). Never commit local settings or SSH files. Distributable builds embed only the empty, generic device defaults.
+
+Released under the [MIT License](LICENSE).
