@@ -11,7 +11,7 @@ function Import-TestFunction([string]$File, [string[]]$Names) {
         $definition.Extent.Text
     }
 }
-foreach ($definition in @(Import-TestFunction 'Launcher.ps1' @('Get-LauncherConfig')) + @(Import-TestFunction 'Updater.ps1' @('ConvertFrom-ReleaseTag','Confirm-ReleaseArchive'))) {
+foreach ($definition in @(Import-TestFunction 'Launcher.ps1' @('Get-LauncherConfig')) + @(Import-TestFunction 'Updater.ps1' @('ConvertFrom-ReleaseTag','Confirm-ReleaseArchive','Get-NativeErrorCode','Start-UpdatedLauncher'))) {
     . ([scriptblock]::Create($definition))
 }
 
@@ -46,3 +46,47 @@ try {
     if (-not $rejected) { throw 'Invalid archive length accepted.' }
 } finally { Remove-Item -LiteralPath $temp -Force }
 Write-Output 'Configuration validation, release versions and archive integrity verified.'
+
+# Test bounded retries without launching a real process or waiting.
+$script:attempts = 0
+$script:waits = 0
+$script:failCount = 2
+$script:nativeCode = 5
+function Invoke-LauncherRestart {
+    param([string]$Target)
+    $script:attempts++
+    if ($script:attempts -le $script:failCount) {
+        throw ([ComponentModel.Win32Exception]::new($script:nativeCode))
+    }
+}
+function Start-Sleep {
+    param([int]$Milliseconds)
+    $script:waits++
+}
+Start-UpdatedLauncher -Target 'example.exe'
+if ($script:attempts -ne 3 -or $script:waits -ne 2) { throw 'Transient restart retry failed.' }
+
+$script:attempts = 0
+$script:waits = 0
+$script:failCount = 100
+$rejected = $false
+try { Start-UpdatedLauncher -Target 'example.exe' } catch {
+    $rejected = (Get-NativeErrorCode -Exception $_.Exception) -eq 5
+}
+if (-not $rejected -or $script:attempts -ne 5 -or $script:waits -ne 4) {
+    throw 'Persistent access denial must stop after bounded retries.'
+}
+
+$script:attempts = 0
+$script:waits = 0
+$script:nativeCode = 1260
+$rejected = $false
+try { Start-UpdatedLauncher -Target 'example.exe' } catch {
+    $rejected = (Get-NativeErrorCode -Exception $_.Exception) -eq 1260
+}
+if (-not $rejected -or $script:attempts -ne 1 -or $script:waits -ne 0) {
+    throw 'Policy errors must fail immediately.'
+}
+$wrapped = [Exception]::new('wrapper', [ComponentModel.Win32Exception]::new(32))
+if ((Get-NativeErrorCode -Exception $wrapped) -ne 32) { throw 'Nested Win32 code was lost.' }
+Write-Output 'Bounded restart retries and native Windows error reporting verified.'
