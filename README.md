@@ -15,6 +15,8 @@ Homelab Launcher displays SSH hosts as tiles and opens connections in Windows Te
 
 The installer and application are **not Authenticode-signed**. Windows may show an unknown-publisher or SmartScreen warning. Only download releases from this repository, and do not disable Windows security protections or bypass organization policies. Release assets include SHA-256 digests and a SHA256SUMS.txt file for checking download integrity; these hashes are not a publisher signature.
 
+New releases must pass an automated Microsoft Defender Antivirus scan of the launcher EXE, installer and ZIP before publication. The build, scan results, signature database version and SHA-256 hashes are visible in [GitHub Actions](../../actions). A clean scan is not a guarantee of safety and does not establish SmartScreen reputation. If Defender identifies a file as malicious or potentially unwanted, do not run it; report the exact detection and affected release as described in [SECURITY.md](SECURITY.md).
+
 ## Requirements
 
 - Windows 11 or a compatible Windows 10 installation with Windows Terminal.
