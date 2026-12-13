@@ -2,53 +2,70 @@ name: Build and Release
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - VERSION
     tags:
       - 'v*'
 
 permissions:
   contents: write
 
+concurrency:
+  group: homelab-launcher-release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: windows-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Build executable
+      - name: Validate, test and build
         shell: powershell
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $ErrorActionPreference = 'Stop'
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v' + (Get-Content VERSION -Raw).Trim() }
           if ($tag -notmatch '^v\d+\.\d+(?:\.\d+)?$') { throw 'Invalid stable release tag.' }
+          Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_TAG=$tag" -Encoding UTF8
+          foreach ($file in @('Launcher.ps1','Updater.ps1','Build.ps1','Install.ps1')) {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw (($errors | ForEach-Object { $_.Message }) -join '; ') }
+          }
+          .\tests\SshConfig.Tests.ps1
+          .\tests\Command.Tests.ps1
+          .\tests\ConfigUpdate.Tests.ps1
           .\Build.ps1 -Version $tag.Substring(1)
+          $assembly = [Reflection.Assembly]::ReflectionOnlyLoadFrom((Join-Path $PWD 'dist\HomelabLauncher.exe'))
+          $expected = [version]$tag.Substring(1)
+          $expected = [version]::new($expected.Major, $expected.Minor, [Math]::Max(0, $expected.Build), 0)
+          if ($assembly.GetName().Version -ne $expected) { throw 'Incorrect assembly version.' }
+          $reader = [IO.StreamReader]::new($assembly.GetManifestResourceStream('devices.json'))
+          try { $defaults = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+          if ($defaults.devices -isnot [array] -or $defaults.devices.Count -ne 0) { throw 'Unsafe embedded defaults.' }
 
       - name: Create release archive
         shell: powershell
         run: |
-          $version = "${{ github.ref_name }}"
-          New-Item -ItemType Directory -Force package
-          Copy-Item dist\HomelabLauncher.exe package\
-          Copy-Item Install.cmd package\
-          Copy-Item Install.ps1 package\
-          Copy-Item README.md package\
-
-          Compress-Archive `
-            -Path package\* `
-            -DestinationPath "HomelabLauncher-$version.zip"
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item dist\HomelabLauncher.exe,Install.cmd,Install.ps1,README.md,LICENSE package\
+          Compress-Archive -Path package\* -DestinationPath "HomelabLauncher-$env:RELEASE_TAG.zip"
 
       - name: Publish GitHub release
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = "${{ github.ref_name }}"
-          gh release create $version `
-            "HomelabLauncher-$version.zip" `
-            --verify-tag `
-            --title "Homelab Launcher $version" `
-            --generate-notes
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Release creation failed."
-          }
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $argsList = @('release','create',$tag,"HomelabLauncher-$tag.zip",'--title',"Homelab Launcher $tag",'--generate-notes','--latest')
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $argsList += '--verify-tag' }
+          else { $argsList += @('--target',$env:GITHUB_SHA) }
+          & gh @argsList
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
