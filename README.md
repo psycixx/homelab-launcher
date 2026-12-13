@@ -100,3 +100,9 @@ New installations ship with an empty list of device customizations. Existing con
 ## Build from source
 
 Run `Build.ps1` with Windows PowerShell 5.1. The resulting executable is located at `dist\HomelabLauncher.exe` and contains the launcher and initial device settings.
+
+## Privacy and license
+
+Device customizations and SSH configuration are local to the current Windows user. The launcher does not send them to GitHub. Checking for updates makes an anonymous HTTPS request to GitHub, which receives normal connection metadata (such as your IP address). Never commit local settings or SSH files. Distributable builds embed only the empty, generic device defaults.
+
+Released under the [MIT License](LICENSE).
