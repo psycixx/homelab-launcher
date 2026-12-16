@@ -72,6 +72,8 @@ The launcher reads the configuration on every startup: added aliases appear and 
 
 On first launch, `%LOCALAPPDATA%\HomelabLauncher\devices.json` is created with empty generic defaults. Your settings stay on your Windows computer.
 
+The main window uses a compact, responsive tile layout. Resize it using the window edges or corners; it remembers the last normal window size when you close, reload or update the launcher. The preference is stored independently in `%LOCALAPPDATA%\HomelabLauncher\devices.window-state.json` (next to `devices.json`). Close the launcher and delete only that file to reset the window size. Device and SSH settings are unaffected.
+
 Use **Systeme verwalten** to open the graphical configuration manager:
 
 - Change the launcher title and subtitle.

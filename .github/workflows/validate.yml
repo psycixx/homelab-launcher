@@ -23,6 +23,7 @@ jobs:
           .\tests\Command.Tests.ps1
           .\tests\ConfigUpdate.Tests.ps1
           .\tests\SystemManager.Tests.ps1
+          .\tests\WindowState.Tests.ps1
           .\Build.ps1 -Version 1.2.3
           $exe = Join-Path $PWD 'dist\HomelabLauncher.exe'
           if ([Reflection.AssemblyName]::GetAssemblyName($exe).Version -ne [version]'1.2.3.0') { throw 'Incorrect assembly version' }
