@@ -26,10 +26,84 @@ $script:ConfigPath = if ($env:HOMELAB_LAUNCHER_CONFIG) {
     }
     $localConfig
 }
+# Keep UI preferences separate from the editable device configuration.
+$script:WindowStatePath = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($script:ConfigPath), '.window-state.json')
 $script:DarkBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#101214')
 $script:PanelBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#1C2229')
 $script:TextBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#EDF1F4')
 $script:MutedBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#9BA6AF')
+
+function Test-WindowDimension {
+    param($Value)
+    if ($Value -isnot [int] -and $Value -isnot [long] -and
+        $Value -isnot [double] -and $Value -isnot [decimal]) { return $false }
+    return ($Value -gt 0 -and -not [double]::IsInfinity($Value) -and -not [double]::IsNaN($Value))
+}
+
+function Get-LauncherWindowSize {
+    param([string]$Path, [double]$WorkAreaWidth, [double]$WorkAreaHeight)
+    $width = 820
+    $height = 620
+    try {
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            $state = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $Path -Raw -Encoding UTF8)
+            if ($null -ne $state -and $state.PSObject.Properties['width'] -and $state.PSObject.Properties['height'] -and
+                (Test-WindowDimension $state.width) -and (Test-WindowDimension $state.height)) {
+                $width = $state.width
+                $height = $state.height
+            }
+        }
+    } catch { Write-Verbose "Could not read window size: $($_.Exception.Message)" }
+    $minWidth = [Math]::Min(540.0, $WorkAreaWidth)
+    $minHeight = [Math]::Min(360.0, $WorkAreaHeight)
+    return [pscustomobject]@{
+        Width = [Math]::Max($minWidth, [Math]::Min([double]$width, $WorkAreaWidth))
+        Height = [Math]::Max($minHeight, [Math]::Min([double]$height, $WorkAreaHeight))
+        MinWidth = $minWidth
+        MinHeight = $minHeight
+    }
+}
+
+function Save-LauncherWindowSize {
+    param([string]$Path, [double]$Width, [double]$Height)
+    if (-not (Test-WindowDimension $Width) -or -not (Test-WindowDimension $Height)) { return }
+    $temp = $null
+    try {
+        $temp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+        $json = ConvertTo-Json -InputObject @{ width = $Width; height = $Height } -Compress
+        [IO.File]::WriteAllText($temp, $json, [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::Replace($temp, $Path, [NullString]::Value)
+        } else {
+            [IO.File]::Move($temp, $Path)
+        }
+    } catch {
+        # A read-only or inaccessible preference file must not block closing.
+        Write-Verbose "Could not save window size: $($_.Exception.Message)"
+    } finally {
+        if ($temp -and [IO.File]::Exists($temp)) {
+            Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Save-MainWindowSize {
+    param($Window, [string]$Path)
+    if ($Window.WindowState -eq 'Normal') {
+        Save-LauncherWindowSize -Path $Path -Width $Window.ActualWidth -Height $Window.ActualHeight
+    } else {
+        # Do not persist the minimized or maximized dimensions.
+        Save-LauncherWindowSize -Path $Path -Width $Window.RestoreBounds.Width -Height $Window.RestoreBounds.Height
+    }
+}
+
+function Get-DeviceTileWidth {
+    param([double]$ViewportWidth)
+    if ($ViewportWidth -le 1 -or [double]::IsInfinity($ViewportWidth) -or [double]::IsNaN($ViewportWidth)) { return 300 }
+    $columns = [Math]::Max(1, [Math]::Min(4, [Math]::Floor($ViewportWidth / 300)))
+    # Leave a DIP for rounding and scrollbar layout changes.
+    return [Math]::Floor(($ViewportWidth - 1) / $columns)
+}
 
 function Get-LauncherConfig {
     param([string]$Json)
@@ -229,17 +303,24 @@ function New-ActionButton {
     param([string]$Caption, [scriptblock]$Action, [string]$AccentColor)
     $button = [Windows.Controls.Button]::new()
     $button.Content = $Caption
-    $button.Margin = '0,0,8,8'
-    $button.Padding = '14,6,14,6'
+    $button.Margin = '0,0,5,5'
+    $button.Padding = '9,4,9,4'
     $button.Foreground = $script:TextBrush
     $button.Background = [Windows.Media.BrushConverter]::new().ConvertFromString($AccentColor)
     $button.BorderThickness = '0'
     $button.Cursor = [Windows.Input.Cursors]::Hand
-    $button.FontSize = 13
+    $button.FontSize = 12
     $button.FontWeight = 'SemiBold'
+    $button.MinHeight = 26
+    $button.MaxWidth = 240
+    $button.ContentTemplate = [Windows.Markup.XamlReader]::Parse(@'
+<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <TextBlock Text="{Binding}" TextAlignment="Center" TextWrapping="Wrap"/>
+</DataTemplate>
+'@)
     $button.Template = [Windows.Markup.XamlReader]::Parse(@'
 <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
-  <Border x:Name="Surface" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="{TemplateBinding Background}" BorderBrush="#405363" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+  <Border x:Name="Surface" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="{TemplateBinding Background}" BorderBrush="#405363" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
   </Border>
   <ControlTemplate.Triggers>
@@ -255,6 +336,8 @@ function New-ActionButton {
 
 
 function Restart-Launcher {
+    # The next instance may read its preferences before this window has closed.
+    Save-MainWindowSize -Window $window -Path $script:WindowStatePath
     if ($env:HOMELAB_LAUNCHER_EXE) {
         Start-Process -FilePath $env:HOMELAB_LAUNCHER_EXE
     } else {
@@ -721,10 +804,13 @@ if ($env:HOMELAB_LAUNCHER_EXE) {
     $appIcon.Dispose()
 }
 $window.Title = $config.title
-$window.Width = 940
-$window.Height = [Math]::Min(820, [Windows.SystemParameters]::WorkArea.Height)
-$window.MinWidth = 680
-$window.MinHeight = 500
+$workArea = [Windows.SystemParameters]::WorkArea
+$windowSize = Get-LauncherWindowSize -Path $script:WindowStatePath -WorkAreaWidth $workArea.Width -WorkAreaHeight $workArea.Height
+$window.MinWidth = $windowSize.MinWidth
+$window.MinHeight = $windowSize.MinHeight
+$window.Width = $windowSize.Width
+$window.Height = $windowSize.Height
+$window.Add_Closing({ Save-MainWindowSize -Window $this -Path $script:WindowStatePath })
 $window.WindowStartupLocation = 'CenterScreen'
 $window.WindowStyle = 'None'
 $window.ResizeMode = 'CanResize'
@@ -742,9 +828,9 @@ $root.LastChildFill = $true
 $window.Content = $root
 
 $headerBorder = [Windows.Controls.Border]::new()
-$headerBorder.Margin = '24,20,24,14'
-$headerBorder.Padding = '24,16,24,16'
-$headerBorder.CornerRadius = '18'
+$headerBorder.Margin = '12,10,12,8'
+$headerBorder.Padding = '12,8,12,8'
+$headerBorder.CornerRadius = '10'
 $headerBorder.BorderThickness = '1'
 $headerBorder.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#34506A')
 $headerBorder.Background = [Windows.Media.LinearGradientBrush]::new([Windows.Media.ColorConverter]::ConvertFromString('#1A2734'), [Windows.Media.ColorConverter]::ConvertFromString('#171D27'), 125)
@@ -755,47 +841,47 @@ $headerLayout = [Windows.Controls.DockPanel]::new()
 $headerBorder.Child = $headerLayout
 $windowButtons = [Windows.Controls.StackPanel]::new()
 $windowButtons.Orientation = 'Horizontal'
-$windowButtons.VerticalAlignment = 'Top'
+$windowButtons.VerticalAlignment = 'Center'
 [Windows.Controls.DockPanel]::SetDock($windowButtons, 'Right')
 [void]$headerLayout.Children.Add($windowButtons)
 $minimizeButton = New-ActionButton -Caption ([string][char]0x2212) -AccentColor '#202A33' -Action { $window.WindowState = 'Minimized' }
-$minimizeButton.Width = 36
-$minimizeButton.Height = 32
+$minimizeButton.Width = 32
+$minimizeButton.Height = 28
+$minimizeButton.Margin = '0,0,5,0'
 $minimizeButton.Padding = '0'
 $minimizeButton.ToolTip = 'Minimieren'
 [Windows.Automation.AutomationProperties]::SetName($minimizeButton, 'Minimieren')
 [void]$windowButtons.Children.Add($minimizeButton)
 $closeButton = New-ActionButton -Caption ([string][char]0x00D7) -AccentColor '#202A33' -Action { $window.Close() }
-$closeButton.Width = 36
-$closeButton.Height = 32
+$closeButton.Width = 32
+$closeButton.Height = 28
 $closeButton.Padding = '0'
-$closeButton.Margin = '0,0,0,8'
+$closeButton.Margin = '0'
 $closeButton.ToolTip = 'Beenden'
 [Windows.Automation.AutomationProperties]::SetName($closeButton, 'Beenden')
 [void]$windowButtons.Children.Add($closeButton)
 $header = [Windows.Controls.StackPanel]::new()
+$header.Margin = '0,0,12,0'
 [void]$headerLayout.Children.Add($header)
-$kicker = [Windows.Controls.TextBlock]::new()
-$kicker.Text = 'HOMELAB  /  SERVICEPORTAL'
-$kicker.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString('#95C8FF')
-$kicker.FontSize = 12
-$kicker.FontWeight = 'Bold'
-$kicker.Margin = '0,0,0,6'
-[void]$header.Children.Add($kicker)
 $title = [Windows.Controls.TextBlock]::new()
 $title.Text = $config.title
-$title.FontSize = 26
+$title.FontSize = 20
 $title.FontWeight = 'SemiBold'
+$title.TextTrimming = 'CharacterEllipsis'
+$title.ToolTip = $title.Text
 [void]$header.Children.Add($title)
 $subtitle = [Windows.Controls.TextBlock]::new()
 $subtitle.Text = if ($config.PSObject.Properties['subtitle'] -and $config.subtitle) { [string]$config.subtitle } else { 'SSH-Zugriff und Wartung für deine Systeme' }
-$subtitle.Margin = '0,4,0,0'
+$subtitle.Margin = '0,1,0,0'
+$subtitle.FontSize = 12
+$subtitle.TextTrimming = 'CharacterEllipsis'
+$subtitle.ToolTip = $subtitle.Text
 $subtitle.Foreground = $script:MutedBrush
 [void]$header.Children.Add($subtitle)
 
 
 $toolbar = [Windows.Controls.WrapPanel]::new()
-$toolbar.Margin = '30,0,24,8'
+$toolbar.Margin = '16,0,12,5'
 [Windows.Controls.DockPanel]::SetDock($toolbar, 'Top')
 [void]$root.Children.Add($toolbar)
 [void]$toolbar.Children.Add((New-ActionButton -Caption 'Systeme verwalten' -AccentColor '#243A50' -Action { Show-SystemManager }))
@@ -820,26 +906,25 @@ if ($env:HOMELAB_LAUNCHER_EXE) {
     $versionText = [Windows.Controls.TextBlock]::new()
     $versionText.Text = 'v' + [Reflection.AssemblyName]::GetAssemblyName($env:HOMELAB_LAUNCHER_EXE).Version.ToString(3)
     $versionText.Foreground = $script:MutedBrush
-    $versionText.Margin = '8,8,0,0'
+    $versionText.Margin = '4,5,0,0'
     [void]$toolbar.Children.Add($versionText)
 }
 
-$sectionHeading = [Windows.Controls.TextBlock]::new()
-$sectionHeading.Text = 'SYSTEME & ZUGRIFFE'
-$sectionHeading.Margin = '30,0,30,8'
-$sectionHeading.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString('#AFBDC9')
-$sectionHeading.FontWeight = 'Bold'
-$sectionHeading.FontSize = 12
-[Windows.Controls.DockPanel]::SetDock($sectionHeading, 'Top')
-[void]$root.Children.Add($sectionHeading)
-
 $scroll = [Windows.Controls.ScrollViewer]::new()
 $scroll.VerticalScrollBarVisibility = 'Auto'
-$scroll.Margin = '24,0,24,20'
+$scroll.HorizontalScrollBarVisibility = 'Disabled'
+$scroll.Margin = '12,0,12,10'
 [void]$root.Children.Add($scroll)
-$devicesPanel = [Windows.Controls.Primitives.UniformGrid]::new()
-$devicesPanel.Columns = 2
+$devicesPanel = [Windows.Controls.WrapPanel]::new()
+$devicesPanel.ItemWidth = Get-DeviceTileWidth -ViewportWidth ([Math]::Max(1, $window.Width - 24))
 $scroll.Content = $devicesPanel
+$scroll.Add_ScrollChanged({
+    param($sender, $eventArgs)
+    if ($eventArgs.ViewportWidth -gt 1) {
+        $tileWidth = Get-DeviceTileWidth -ViewportWidth $eventArgs.ViewportWidth
+        if ($devicesPanel.ItemWidth -ne $tileWidth) { $devicesPanel.ItemWidth = $tileWidth }
+    }
+})
 
 if ($visibleDevices.Count -eq 0) {
     $emptyMessage = [Windows.Controls.TextBlock]::new()
@@ -847,14 +932,15 @@ if ($visibleDevices.Count -eq 0) {
     $emptyMessage.Foreground = $script:MutedBrush
     $emptyMessage.Margin = '6,12,6,12'
     $emptyMessage.TextWrapping = 'Wrap'
-    [void]$devicesPanel.Children.Add($emptyMessage)
+    $scroll.Content = $emptyMessage
 }
 foreach ($device in $visibleDevices) {
     $card = [Windows.Controls.Border]::new()
     $card.Background = $script:PanelBrush
-    $card.CornerRadius = '15'
-    $card.Padding = '18,12,18,8'
-    $card.Margin = '6'
+    $card.CornerRadius = '9'
+    $card.Padding = '10,8,10,4'
+    $card.Margin = '4'
+    $card.VerticalAlignment = 'Top'
     $card.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#303941')
     $card.BorderThickness = '1'
     [void]$devicesPanel.Children.Add($card)
@@ -862,22 +948,22 @@ foreach ($device in $visibleDevices) {
     $card.Child = $cardContent
 
     $identity = [Windows.Controls.DockPanel]::new()
-    $identity.Margin = '0,0,0,9'
+    $identity.Margin = '0,0,0,5'
     [void]$cardContent.Children.Add($identity)
     $icon = [Windows.Controls.Border]::new()
-    $icon.Width = 40
-    $icon.Height = 40
-    $icon.CornerRadius = '11'
+    $icon.Width = 30
+    $icon.Height = 30
+    $icon.CornerRadius = '7'
     $icon.Background = [Windows.Media.BrushConverter]::new().ConvertFromString('#1D3348')
     $icon.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#304B66')
     $icon.BorderThickness = '1'
-    $icon.Margin = '0,0,13,0'
+    $icon.Margin = '0,0,8,0'
     [Windows.Controls.DockPanel]::SetDock($icon, 'Left')
     [void]$identity.Children.Add($icon)
     $glyph = [Windows.Controls.TextBlock]::new()
     $glyph.Text = [char]0xE7F8
     $glyph.FontFamily = 'Segoe MDL2 Assets'
-    $glyph.FontSize = 19
+    $glyph.FontSize = 15
     $glyph.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString('#95C8FF')
     $glyph.HorizontalAlignment = 'Center'
     $glyph.VerticalAlignment = 'Center'
@@ -888,14 +974,18 @@ foreach ($device in $visibleDevices) {
 
     $deviceName = [Windows.Controls.TextBlock]::new()
     $deviceName.Text = $device.name
-    $deviceName.FontSize = 15
+    $deviceName.FontSize = 14
     $deviceName.FontWeight = 'SemiBold'
+    $deviceName.TextTrimming = 'CharacterEllipsis'
+    $deviceName.ToolTip = $deviceName.Text
     [void]$identityText.Children.Add($deviceName)
     $aliasText = [Windows.Controls.TextBlock]::new()
     $aliasText.Text = "ssh  /  $($device.alias)"
     $aliasText.Foreground = $script:MutedBrush
-    $aliasText.FontSize = 12
-    $aliasText.Margin = '0,3,0,0'
+    $aliasText.FontSize = 11
+    $aliasText.Margin = '0,1,0,0'
+    $aliasText.TextTrimming = 'CharacterEllipsis'
+    $aliasText.ToolTip = $aliasText.Text
     [void]$identityText.Children.Add($aliasText)
 
     $actions = [Windows.Controls.WrapPanel]::new()

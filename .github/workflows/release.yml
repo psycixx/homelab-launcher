@@ -41,6 +41,7 @@ jobs:
           .\tests\Command.Tests.ps1
           .\tests\ConfigUpdate.Tests.ps1
           .\tests\SystemManager.Tests.ps1
+          .\tests\WindowState.Tests.ps1
           .\Build.ps1 -Version $tag.Substring(1)
           $assembly = [Reflection.Assembly]::ReflectionOnlyLoadFrom((Join-Path $PWD 'dist\HomelabLauncher.exe'))
           $expected = [version]$tag.Substring(1)
